@@ -9,6 +9,11 @@ Upstream does the hard work; this repo adds a few changes on top. It is not
 affiliated with The Boring Team, and it is offered as-is — no support, no
 release schedule, and no guarantee it keeps working after a macOS update.
 
+<p align="center">
+  <img src="docs/demo.gif" width="700"
+       alt="Hovering the notch makes it bloat; clicking opens the music player with album art and shortcut tiles; it collapses into a live activity while music plays, and reopens onto the file shelf.">
+</p>
+
 **Provenance:** this repository starts from a snapshot of
 [TheBoredTeam/boring.notch](https://github.com/TheBoredTeam/boring.notch) at
 commit `99900bf630a3d3e97fae079df2175993318d51f7` (2026-08-29, v2.7.3). It is
