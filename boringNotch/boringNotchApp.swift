@@ -82,6 +82,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             screenUnlockedObserver = nil
         }
         MusicManager.shared.destroy()
+        // Before the listener goes: without it Claude Code couldn't get the key.
+        ClaudeAPIMode.shared.detach()
+        ClaudeCodeManager.shared.stop()
         SystemAudioMonitor.shared.disable()
         cleanupDragDetectors()
         cleanupWindows()
@@ -354,6 +357,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if Defaults[.reactiveVisualizer] {
             SystemAudioMonitor.shared.enable()
         }
+        // Starts the listener if the setting is on, and follows it from here.
+        ClaudeCodeManager.shared.activate()
 
 
         NotificationCenter.default.addObserver(

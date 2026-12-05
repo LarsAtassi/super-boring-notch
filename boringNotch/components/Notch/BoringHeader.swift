@@ -13,10 +13,19 @@ struct BoringHeader: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @StateObject var tvm = ShelfStateViewModel.shared
+    @Default(.claudeIntegration) var claudeIntegration
+    @Default(.showClaudeTab) var showClaudeTab
+
+    /// The shelf's own rule for showing tabs, or a Claude tab to switch to
+    private var showsTabs: Bool {
+        let shelfTabs = (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf]
+        return shelfTabs || (claudeIntegration && showClaudeTab)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
+                if showsTabs {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()

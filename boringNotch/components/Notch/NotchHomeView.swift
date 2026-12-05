@@ -476,6 +476,8 @@ struct NotchHomeView: View {
         NotchPanelLayout.orderedPanels.filter { panel in
             switch panel {
             case .mirror: return shouldShowCamera
+            // Nothing to show while the integration itself is off.
+            case .claude: return panel.isEnabled && Defaults[.claudeIntegration]
             default: return panel.isEnabled
             }
         }
@@ -558,6 +560,10 @@ struct NotchHomeView: View {
                 .opacity(vm.notchState == .closed ? 0 : 1)
                 .blur(radius: vm.notchState == .closed ? 20 : 0)
                 .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.76, blendDuration: 0), value: shouldShowCamera)
+
+        case .claude:
+            ClaudePanelView()
+                .transition(.opacity)
         }
     }
 }

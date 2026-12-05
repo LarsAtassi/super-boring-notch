@@ -30,6 +30,9 @@ class BoringViewModel: NSObject, ObservableObject {
 
     @Published var edgeAutoOpenActive: Bool = false
     @Published var isHoveringCalendar: Bool = false
+    /// Same idea as the calendar: scrolling the Claude agent list must not
+    /// count as the swipe-up that closes the notch.
+    @Published var isHoveringClaudeAgents: Bool = false
     @Published var isBatteryPopoverActive: Bool = false
 
     @Published var screenUUID: String?

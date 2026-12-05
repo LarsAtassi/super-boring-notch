@@ -37,6 +37,12 @@
 		     Shortcuts UI. Sending it an event is what makes a notch tile
 		     execute in place instead of launching another app. -->
 		<string>com.apple.shortcuts.events</string>
+		<!-- Clicking the Claude bell selects the window and tab of the
+		     Claude Code session that is waiting. Only a fixed "find the tab
+		     with this tty and select it" script is sent; the tty is validated
+		     to /dev/ttysNNN before it goes anywhere near the script. -->
+		<string>com.apple.Terminal</string>
+		<string>com.googlecode.iterm2</string>
 	</array>
 	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
 	<array>
