@@ -41,9 +41,9 @@ final class ClaudeCodeManager: ObservableObject {
                 switch state {
                 case .ready:
                     self?.isListening = true
-                    Logger.log("Claude listener ready", category: .network)
+                    print("[Claude] Claude listener ready")
                 case .failed(let error):
-                    Logger.log("Claude listener failed: \(error)", category: .error)
+                    print("[Claude] Claude listener failed: \(error)")
                     self?.stop()
                 default:
                     break
@@ -56,7 +56,7 @@ final class ClaudeCodeManager: ObservableObject {
             listener.start(queue: .main)
             self.listener = listener
         } catch {
-            Logger.log("Could not start Claude listener: \(error)", category: .error)
+            print("[Claude] Could not start Claude listener: \(error)")
         }
     }
 
@@ -73,19 +73,19 @@ final class ClaudeCodeManager: ObservableObject {
             do {
                 apply(try decoder.decode(ClaudeHookEvent.self, from: request.body))
             } catch {
-                Logger.log("Bad hook payload: \(error)", category: .warning)
+                print("[Claude] Bad hook payload: \(error)")
             }
         case "/usage":
             break // TODO: decode the status line JSON here
         default:
-            Logger.log("Unknown path \(request.path)", category: .warning)
+            print("[Claude] Unknown path \(request.path)")
         }
     }
 
     // Events
 
     private func apply(_ event: ClaudeHookEvent) {
-        Logger.log("\(event.hookEventName) \(event.sessionId)", category: .debug)
+        print("[Claude] \(event.hookEventName) \(event.sessionId)")
 
         switch event.hookEventName {
         case "SessionStart":
