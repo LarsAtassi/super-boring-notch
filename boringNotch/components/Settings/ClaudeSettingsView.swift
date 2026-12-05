@@ -68,9 +68,9 @@ struct ClaudeSettings: View {
                             if !on { ClaudeCodeManager.shared.clearHistory() }
                         }
                 } header: {
-                    Text("Where to show it")
+                    Text("Interface")
                 } footer: {
-                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panels; arrange it under Layout.")
+                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panel and can be arranged under Layout.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
