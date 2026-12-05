@@ -142,7 +142,7 @@ struct ClaudeSettings: View {
         return String(decoding: data, as: UTF8.self)
     }
 
-    // MARK: - API access
+    // API access
 
     private var apiSection: some View {
         Section {
@@ -203,7 +203,7 @@ struct ClaudeSettings: View {
         } header: {
             Text("API access")
         } footer: {
-            Text("While this is on, Claude Code bills your API key instead of your Claude plan. The key stays in the macOS Keychain and Claude Code asks this app for it, so keep the app running; quitting it switches Claude Code back to your plan. \"Choose…\" gives the app access to ~/.claude/settings.json only. A changed API URL applies to new Claude Code sessions.")
+            Text("While this is on, Claude Code bills your API key instead of your Claude plan. The key stays in the macOS Keychain and Claude Code asks SuperBoringNotch for it. On quitting SuperBoringNotch Claude Code will go back to your default plan. \"Choose…\" gives the app access to ~/.claude/settings.json only. A changed API URL applies to new Claude Code sessions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
