@@ -54,10 +54,12 @@ final class ClaudeCodeManager: ObservableObject {
         sessions.values.filter { $0.status == .waitingForInput && !$0.inputAcknowledged }.count
     }
 
-    /// Notification types that mean Claude is waiting on the user. Others,
-    /// like auth_success, are just informational.
+    /// Notification types that mean Claude is blocked on the user. A fallback:
+    /// PermissionRequest and PreToolUse(AskUserQuestion) already ring
+    /// instantly. idle_prompt is left out on purpose: it arrives ~60 s after
+    /// every finished reply, so it would ring when nothing is actually needed.
     private static let inputNotificationTypes: Set<String> = [
-        "permission_prompt", "idle_prompt", "elicitation_dialog",
+        "permission_prompt", "elicitation_dialog",
     ]
 
     /// Agents working right now across every session.
@@ -202,8 +204,7 @@ final class ClaudeCodeManager: ObservableObject {
             update(event) { _ = $0.subagents.removeValue(forKey: agentId) }
 
         case "Notification":
-            // Arrives late (idle_prompt comes after ~60 s), but it is the only
-            // signal for some waits, so it still counts.
+            // Late, but the only signal for some waits (e.g. MCP elicitation).
             guard let type = event.notificationType, Self.inputNotificationTypes.contains(type) else {
                 return update(event) { _ in }
             }

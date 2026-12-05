@@ -32,7 +32,7 @@ struct ClaudeSettings: View {
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text("Receives events from Claude Code hooks on localhost:7777. Nothing is reachable from other machines, and nothing is sent anywhere.")
+                Text("Receives events from Claude Code hooks on localhost:7777.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -49,7 +49,7 @@ struct ClaudeSettings: View {
                 } header: {
                     Text("Setup")
                 } footer: {
-                    Text("Paste into ~/.claude/settings.json, merging with anything already there, then start a new Claude Code session. The app can't edit that file itself: the macOS sandbox keeps it out of reach.")
+                    Text("Append this into ~/.claude/settings.json.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
