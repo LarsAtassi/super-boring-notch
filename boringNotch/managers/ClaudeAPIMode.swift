@@ -42,6 +42,9 @@ final class ClaudeAPIMode: ObservableObject {
     @Published private(set) var isActive = false
     @Published private(set) var lastError: String?
 
+    /// Claude Code bills the API key right now: show cost, not plan limits.
+    var isBillingAPI: Bool { Defaults[.claudeAPIMode] && isActive }
+
     private init() {
         hasKey = ClaudeKeychain.exists()
         settingsFilePath = try? withSettingsFile { Self.abbreviated($0.path) }
@@ -94,6 +97,15 @@ final class ClaudeAPIMode: ObservableObject {
     }
 
     // MARK: - Switching Claude Code over
+
+    /// Turns API mode on or off, from settings or the notch alike. If switching
+    /// on fails (no key, no file access, ...) it stays off; `lastError` says why.
+    func setEnabled(_ on: Bool) {
+        Defaults[.claudeAPIMode] = on
+        if on, apply() { return }
+        if on { Defaults[.claudeAPIMode] = false }
+        detach()
+    }
 
     /// Puts the helper (and a custom base URL) into settings.json. Returns
     /// whether API mode is now in effect; on failure `lastError` says why.

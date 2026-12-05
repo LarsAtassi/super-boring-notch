@@ -24,6 +24,8 @@ private enum ClaudePanelPage: Equatable {
 
 struct ClaudePanelView: View {
     @ObservedObject private var claude = ClaudeCodeManager.shared
+    @ObservedObject private var api = ClaudeAPIMode.shared
+    @Default(.claudeAPIMode) private var apiModeOn
     @Default(.claudeSessionHistory) private var historyEnabled
     @State private var page: ClaudePanelPage = .usage
 
@@ -51,6 +53,9 @@ struct ClaudePanelView: View {
                     ClaudeSessionHistory(session: session, now: context.date) {
                         go(to: .sessions)
                     }
+                } else if apiModeOn && api.isActive {
+                    // Billed to the API key: spend is what counts, from $0.00.
+                    costView(claude.totalSessionCost ?? 0)
                 } else if let usage = claude.usage {
                     ClaudeLimitRow(title: "Current session", window: usage.fiveHour, now: context.date)
                     ClaudeLimitRow(title: "Weekly", window: usage.sevenDay, now: context.date)
@@ -95,6 +100,10 @@ struct ClaudePanelView: View {
             Text("Claude")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(ClaudeColors.cream)
+            // Only once a key is saved: without one it can't switch on.
+            if api.hasKey || apiModeOn {
+                apiToggle
+            }
             Spacer(minLength: 4)
             // Two separate pills, each its own button. ViewThatFits drops the
             // labels only when the panel is too narrow for both in full.
@@ -103,6 +112,29 @@ struct ClaudePanelView: View {
                 statusPills(compact: true)
             }
         }
+    }
+
+    /// "Use API key" switch: coral while Claude Code bills the key.
+    private var apiToggle: some View {
+        let on = apiModeOn && api.isActive
+        let failed = !on && api.lastError != nil
+        return Button {
+            withAnimation(.smooth(duration: 0.2)) { api.setEnabled(!on) }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: failed ? "exclamationmark.triangle.fill" : "key.fill")
+                    .font(.system(size: 8, weight: .semibold))
+                Text("API")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(on ? ClaudeColors.coral : (failed ? .orange : ClaudeColors.cream.opacity(0.55)))
+            .modifier(ClaudePill(tint: on ? ClaudeColors.coral : ClaudeColors.cream))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(on
+            ? "Claude Code bills your API key. Click to go back to your Claude plan."
+            : (api.lastError ?? "Use your API key instead of your Claude plan"))
     }
 
     private func statusPills(compact: Bool) -> some View {

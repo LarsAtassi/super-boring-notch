@@ -437,6 +437,14 @@ final class ClaudeCodeManager: ObservableObject {
             }
         }
 
+        // Under API billing plan limits don't apply. Sessions started before
+        // the switch still report them, so ignore them rather than let them
+        // bring the limits view back.
+        if ClaudeAPIMode.shared.isBillingAPI {
+            if usage != nil { usage = nil }
+            return
+        }
+
         // Plan limits belong to the account, so any session's status line is
         // current. API-key users get none: keep what's shown instead of blanking it.
         guard let limits = payload.rateLimits else { return }
@@ -456,7 +464,11 @@ final class ClaudeCodeManager: ObservableObject {
         let now = Date()
         var parts: [String] = []
         if let model { parts.append(model) }
-        // No plan limits means API billing, where the cost is what matters.
+        // API billing (or no plan limits at all): the cost is what matters.
+        if ClaudeAPIMode.shared.isBillingAPI, let cost {
+            parts.append(Self.formatCost(cost))
+            return parts.joined(separator: " · ")
+        }
         if usage == nil, let cost, cost > 0 {
             parts.append(Self.formatCost(cost))
         }

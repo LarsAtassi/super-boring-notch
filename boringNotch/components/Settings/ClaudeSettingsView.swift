@@ -146,15 +146,12 @@ struct ClaudeSettings: View {
 
     private var apiSection: some View {
         Section {
-            Toggle("Use an API key instead of my Claude plan", isOn: $claudeAPIMode)
-                .onChange(of: claudeAPIMode) { _, on in
-                    if on {
-                        // Couldn't switch (no key, no file access, ...): stay off.
-                        if !api.apply() { claudeAPIMode = false }
-                    } else {
-                        api.detach()
-                    }
-                }
+            // Switches through ClaudeAPIMode, not onChange, so flipping it from
+            // the notch while this view is open doesn't switch twice.
+            Toggle("Use an API key instead of my Claude plan", isOn: Binding(
+                get: { claudeAPIMode },
+                set: { api.setEnabled($0) }
+            ))
 
             LabeledContent("API key") {
                 HStack {
@@ -223,7 +220,7 @@ struct ClaudeSettings: View {
         claudeAPIBaseURL = url
         urlDraft = url
         // Rewrite settings.json with the new URL right away if API mode is on.
-        if claudeAPIMode, !api.apply() { claudeAPIMode = false }
+        if claudeAPIMode { api.setEnabled(true) }
     }
 
     private func leaveHiddenClaudeTab() {
