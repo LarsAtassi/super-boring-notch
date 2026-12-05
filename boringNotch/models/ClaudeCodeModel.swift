@@ -24,6 +24,9 @@ struct ClaudeHookEvent: Decodable {
 
     // Notification
     let notificationType: String? // permission_prompt | idle_prompt | elicitation_dialog | ...
+
+    // PreToolUse / PostToolUse / PermissionRequest
+    let toolName: String?
 }
 
 enum ClaudeSessionStatus: Equatable {
@@ -85,12 +88,40 @@ struct ClaudeUsage: Equatable {
     var sevenDay: ClaudeLimitWindow?
 }
 
+/// Which terminal a session runs in, from the headers its hooks add.
+/// Validated strictly: the tty ends up inside an AppleScript, and any local
+/// process can POST to the listener.
+struct ClaudeTerminalOrigin: Equatable {
+    let bundleID: String // e.g. com.apple.Terminal
+    let tty: String?     // e.g. /dev/ttys000
+
+    init?(bundleID: String?, tty: String?) {
+        guard let bundleID,
+              bundleID.range(of: #"^[A-Za-z0-9][A-Za-z0-9.\-]{0,99}$"#, options: .regularExpression) != nil
+        else { return nil }
+        self.bundleID = bundleID
+
+        // `ps -o tty=` prints e.g. "ttys000", padded with spaces.
+        let trimmed = tty?.trimmingCharacters(in: .whitespaces) ?? ""
+        if trimmed.range(of: #"^ttys?[0-9]{1,4}$"#, options: .regularExpression) != nil {
+            self.tty = "/dev/" + trimmed
+        } else {
+            self.tty = nil
+        }
+    }
+}
+
 struct ClaudeSession: Identifiable, Equatable {
     let id: String // session_id
     var cwd: String?
     var startedAt = Date()
     var lastActivity = Date()
     var status: ClaudeSessionStatus = .idle
+    /// The user clicked the bell for this wait: stop ringing, even though
+    /// Claude only learns the answer once they reply in the terminal.
+    var inputAcknowledged = false
+    /// The terminal window to bring forward when this session needs you.
+    var origin: ClaudeTerminalOrigin?
     /// This session's cost estimate from the status line, in USD.
     var costUSD: Double?
     /// Subagents running right now, agent_id → agent_type.

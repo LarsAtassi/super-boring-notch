@@ -14,6 +14,7 @@ struct ClaudeSettings: View {
     @Default(.showClaudePanel) var showClaudePanel
     @Default(.claudeInputSound) var claudeInputSound
     @Default(.claudeLiveActivity) var claudeLiveActivity
+    @Default(.claudeBesideMusic) var claudeBesideMusic
     @ObservedObject private var claude = ClaudeCodeManager.shared
     @State private var copied = false
 
@@ -57,6 +58,9 @@ struct ClaudeSettings: View {
                     Toggle("Show in its own tab", isOn: $showClaudeTab)
                     Toggle("Show as a panel on Home", isOn: $showClaudePanel)
                     Toggle("Dancing crab in the closed notch while Claude works", isOn: $claudeLiveActivity)
+                    if claudeLiveActivity {
+                        Toggle("Show it beside the music bars while music plays", isOn: $claudeBesideMusic)
+                    }
                     Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
                 } header: {
                     Text("Where to show it")
@@ -84,29 +88,46 @@ struct ClaudeSettings: View {
         }
     }
 
-    /// Hooks for sessions, prompts and subagents, and a status line that is just curl:
-    /// the app replies to /usage with the text Claude Code shows.
-    /// SessionEnd runs in the foreground so it isn't cut off as Claude exits.
-    static let setupJSON = #"""
-    {
-      "hooks": {
-        "SessionStart": [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event" }] }],
-        "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "Stop":             [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "SubagentStart":    [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "SubagentStop":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "Notification":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "PostToolUse":      [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "PostToolUseFailure":[{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }]
-      },
-      "statusLine": {
-        "type": "command",
-        "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/usage",
-        "refreshInterval": 5
-      }
+    /// What every hook runs: pipe the event JSON to the app, plus two headers
+    /// saying where the session lives, so the bell can bring that tab forward.
+    /// `$__CFBundleIdentifier` is the terminal app; `$PPID` is Claude itself.
+    static let eventCommand = #"curl -s -m 1 -H 'Expect:' -H "X-Claude-App: $__CFBundleIdentifier" -H "X-Claude-TTY: $(ps -o tty= -p $PPID)" --data-binary @- http://localhost:7777/event"#
+
+    static let hookEvents = [
+        "SessionStart", "SessionEnd", "UserPromptSubmit", "Stop",
+        "SubagentStart", "SubagentStop", "Notification", "PostToolUse", "PostToolUseFailure",
+        "PermissionRequest", "PreToolUse",
+    ]
+
+    /// PreToolUse fires for every tool; only questions to the user matter.
+    static let hookMatchers = ["PreToolUse": "AskUserQuestion"]
+
+    /// The hooks plus a status line that is just curl: the app replies to
+    /// /usage with the text Claude Code shows.
+    static var setupJSON: String {
+        var hooks: [String: Any] = [:]
+        for event in hookEvents {
+            var hook: [String: Any] = ["type": "command", "command": eventCommand]
+            // SessionEnd runs in the foreground so it isn't cut off as Claude exits.
+            if event != "SessionEnd" { hook["async"] = true }
+            var entry: [String: Any] = ["hooks": [hook]]
+            if let matcher = hookMatchers[event] { entry["matcher"] = matcher }
+            hooks[event] = [entry]
+        }
+        let root: [String: Any] = [
+            "hooks": hooks,
+            "statusLine": [
+                "type": "command",
+                "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/usage",
+                "refreshInterval": 5,
+            ],
+        ]
+        let data = (try? JSONSerialization.data(
+            withJSONObject: root,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        )) ?? Data()
+        return String(decoding: data, as: UTF8.self)
     }
-    """#
 
     private func leaveHiddenClaudeTab() {
         let coordinator = BoringViewCoordinator.shared

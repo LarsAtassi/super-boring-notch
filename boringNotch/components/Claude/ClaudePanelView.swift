@@ -49,12 +49,19 @@ struct ClaudePanelView: View {
             Spacer(minLength: 4)
             if claude.sessionsNeedingInput > 0 {
                 // Waiting on the user beats "busy": it's the one you can act on.
-                HStack(spacing: 4) {
-                    ClaudeRingingBell()
-                    Text("Needs input")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(ClaudeColors.coral)
+                Button {
+                    claude.focusSessionNeedingInput()
+                } label: {
+                    HStack(spacing: 4) {
+                        ClaudeRingingBell()
+                        Text("Needs input")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(ClaudeColors.coral)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Go to the Claude Code session that needs input")
             } else if claude.activeAgentCount > 0 {
                 ClaudeAgentIndicator(count: claude.activeAgentCount)
             } else if !claude.sessions.isEmpty {

@@ -23,6 +23,8 @@ extension Defaults.Keys {
     static let claudeInputSound = Key<Bool>("claudeInputSound", default: true)
     /// Show the dancing crab in the closed notch while Claude works.
     static let claudeLiveActivity = Key<Bool>("claudeLiveActivity", default: true)
+    /// While music plays, show the crab beside the music bars (off: music only).
+    static let claudeBesideMusic = Key<Bool>("claudeBesideMusic", default: true)
 }
 
 final class ClaudeCodeManager: ObservableObject {
@@ -49,7 +51,7 @@ final class ClaudeCodeManager: ObservableObject {
     /// Sessions blocked until the user answers: a permission prompt, a
     /// question, or Claude sitting idle at the prompt.
     var sessionsNeedingInput: Int {
-        sessions.values.filter { $0.status == .waitingForInput }.count
+        sessions.values.filter { $0.status == .waitingForInput && !$0.inputAcknowledged }.count
     }
 
     /// Notification types that mean Claude is waiting on the user. Others,
@@ -141,7 +143,15 @@ final class ClaudeCodeManager: ObservableObject {
         switch request.path {
         case "/event":
             do {
-                apply(try decoder.decode(ClaudeHookEvent.self, from: request.body))
+                let event = try decoder.decode(ClaudeHookEvent.self, from: request.body)
+                apply(event)
+                // Remember where the session runs, so the bell can take you there.
+                if let origin = ClaudeTerminalOrigin(
+                    bundleID: request.headers["x-claude-app"],
+                    tty: request.headers["x-claude-tty"]
+                ), sessions[event.sessionId] != nil, sessions[event.sessionId]?.origin != origin {
+                    sessions[event.sessionId]?.origin = origin
+                }
             } catch {
                 print("[Claude] Bad hook payload: \(error)")
             }
@@ -192,13 +202,25 @@ final class ClaudeCodeManager: ObservableObject {
             update(event) { _ = $0.subagents.removeValue(forKey: agentId) }
 
         case "Notification":
+            // Arrives late (idle_prompt comes after ~60 s), but it is the only
+            // signal for some waits, so it still counts.
             guard let type = event.notificationType, Self.inputNotificationTypes.contains(type) else {
                 return update(event) { _ in }
             }
-            let wasWaiting = sessions[event.sessionId]?.status == .waitingForInput
-            update(event) { $0.status = .waitingForInput }
-            // Once per wait, not again for every reminder while still waiting.
-            if !wasWaiting { ringBell() }
+            markWaiting(event)
+
+        case "PermissionRequest":
+            // Fires the moment a permission dialog appears.
+            markWaiting(event)
+
+        case "PreToolUse":
+            // Claude asking you a question: instant, unlike the idle reminder.
+            // The hook is matched to AskUserQuestion, but check anyway.
+            if event.toolName == "AskUserQuestion" {
+                markWaiting(event)
+            } else {
+                update(event) { _ in }
+            }
 
         case "PostToolUse", "PostToolUseFailure":
             // A tool finished, so whatever permission it waited on was answered.
@@ -211,6 +233,31 @@ final class ClaudeCodeManager: ObservableObject {
             // SessionStart. Create it from whatever event arrives first.
             update(event) { _ in }
         }
+    }
+
+    /// Brings forward the terminal of the session that has waited longest,
+    /// and stops its bell: the click means you've seen it.
+    func focusSessionNeedingInput() {
+        let waiting = sessions.values
+            .filter { $0.status == .waitingForInput && !$0.inputAcknowledged }
+            .sorted { $0.lastActivity < $1.lastActivity }
+        // Prefer one we know how to reach; dismiss it either way.
+        guard let session = waiting.first(where: { $0.origin != nil }) ?? waiting.first else { return }
+        sessions[session.id]?.inputAcknowledged = true
+        if let origin = session.origin {
+            ClaudeWindowFocus.focus(origin)
+        }
+    }
+
+    private func markWaiting(_ event: ClaudeHookEvent) {
+        let wasWaiting = sessions[event.sessionId]?.status == .waitingForInput
+        update(event) { session in
+            session.status = .waitingForInput
+            // A new wait rings again; a reminder for one you dismissed doesn't.
+            if !wasWaiting { session.inputAcknowledged = false }
+        }
+        // Once per wait, not again for every reminder while still waiting.
+        if !wasWaiting { ringBell() }
     }
 
     private func ringBell() {
@@ -312,6 +359,8 @@ extension ClaudeCodeManager {
 /// Returns nil until headers and the full body have arrived.
 private struct HTTPRequest {
     let path: String
+    /// Header names lowercased.
+    let headers: [String: String]
     let body: Data
 
     init?(parsing data: Data) {
@@ -331,7 +380,83 @@ private struct HTTPRequest {
         let bodyStart = headerEnd.upperBound
         guard data.count - bodyStart >= contentLength else { return nil }
 
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        }
+
         path = String(requestLine[1])
+        self.headers = headers
         body = Data(data[bodyStart ..< bodyStart + contentLength])
+    }
+}
+
+/// Brings a Claude Code session's terminal to the front.
+enum ClaudeWindowFocus {
+    static func focus(_ origin: ClaudeTerminalOrigin) {
+        guard let tty = origin.tty, let script = script(for: origin.bundleID, tty: tty) else {
+            // No tab-level scripting for this app: bringing the app forward is
+            // the best available (VS Code, Warp, Ghostty, ...).
+            activate(origin.bundleID)
+            return
+        }
+        Task {
+            do {
+                try await AppleScriptHelper.executeVoid(script)
+            } catch {
+                // Automation permission denied, or the tab is gone.
+                print("[Claude] Could not select the terminal tab: \(error)")
+                await MainActor.run { activate(origin.bundleID) }
+            }
+        }
+    }
+
+    private static func activate(_ bundleID: String) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.activate()
+    }
+
+    /// `tty` is safe to interpolate: ClaudeTerminalOrigin only accepts /dev/ttysNNN.
+    private static func script(for bundleID: String, tty: String) -> String? {
+        switch bundleID {
+        case "com.apple.Terminal":
+            return """
+            tell application id "com.apple.Terminal"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        if tty of t is "\(tty)" then
+                            set selected of t to true
+                            set index of w to 1
+                            activate
+                            return
+                        end if
+                    end repeat
+                end repeat
+                activate
+            end tell
+            """
+        case "com.googlecode.iterm2":
+            return """
+            tell application id "com.googlecode.iterm2"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        repeat with s in sessions of t
+                            if tty of s is "\(tty)" then
+                                select w
+                                tell t to select
+                                tell s to select
+                                activate
+                                return
+                            end if
+                        end repeat
+                    end repeat
+                end repeat
+                activate
+            end tell
+            """
+        default:
+            return nil
+        }
     }
 }

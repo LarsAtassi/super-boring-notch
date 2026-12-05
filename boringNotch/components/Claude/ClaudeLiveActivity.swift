@@ -3,50 +3,61 @@
 //  boringNotch
 //
 //  The closed-notch live activity while Claude Code works: a dancing pixel
-//  crab on the left, and a ringing bell (or the agent count) on the right.
-//  Laid out like the music live activity so the notch grows the same way.
+//  crab on the right, or a clickable ringing bell while a session waits for
+//  you. Beside the music bars when music plays, on its own otherwise.
 //
 
 import SwiftUI
 
 struct ClaudeLiveActivity: View {
-    @ObservedObject private var claude = ClaudeCodeManager.shared
-
     /// The closed notch's height, as the music activity uses it.
     let height: CGFloat
     /// Width of the black middle section, matching the real notch cut-out.
     let middleWidth: CGFloat
 
     private var side: CGFloat { max(0, height - 12) }
-    private var needsInput: Bool { claude.sessionsNeedingInput > 0 }
 
     var body: some View {
         HStack {
-            // Dances while agents work; stands still while it waits on you.
-            ClaudeCrab(dancing: claude.activeAgentCount > 0 && !needsInput)
+            // Left stays empty: the notch grows evenly on both sides, so the
+            // black middle keeps lining up with the real cut-out.
+            Color.clear
                 .frame(width: side, height: side)
 
             Rectangle()
                 .fill(.black)
                 .frame(width: middleWidth)
 
-            Group {
-                if needsInput {
-                    ClaudeRingingBell()
-                } else if claude.activeAgentCount > 1 {
-                    Text("\(claude.activeAgentCount)")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(ClaudeColors.cream)
-                } else {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(ClaudeColors.coral)
-                }
-            }
-            .frame(width: side, height: side)
+            ClaudeSideIndicator(size: side)
         }
         .frame(height: height, alignment: .center)
+    }
+}
+
+/// What Claude shows on the right of the closed notch, on its own or beside
+/// the music bars: the dancing crab while agents work, or a bell you can
+/// click while a session waits for you.
+struct ClaudeSideIndicator: View {
+    @ObservedObject private var claude = ClaudeCodeManager.shared
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if claude.sessionsNeedingInput > 0 {
+                Button {
+                    claude.focusSessionNeedingInput()
+                } label: {
+                    ClaudeRingingBell()
+                        .frame(width: size, height: size)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Go to the Claude Code session that needs input")
+            } else {
+                ClaudeCrab(dancing: claude.activeAgentCount > 0)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 

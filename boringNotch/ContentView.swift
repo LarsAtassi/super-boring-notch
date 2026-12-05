@@ -23,6 +23,7 @@ struct ContentView: View {
     @ObservedObject var claude = ClaudeCodeManager.shared
     @Default(.claudeIntegration) var claudeIntegration
     @Default(.claudeLiveActivity) var claudeLiveActivity
+    @Default(.claudeBesideMusic) var claudeBesideMusic
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
@@ -70,13 +71,45 @@ struct ContentView: View {
         return 1 + Defaults[.hoverBloatAmount]
     }
 
-    /// Claude is working or waiting on the user. Takes the music activity's
-    /// place while it lasts: it's short-lived and more likely to need you.
-    private var showsClaudeLiveActivity: Bool {
+    /// Claude is working or waiting on the user, and its indicator is on.
+    private var claudeActivityWanted: Bool {
         claudeIntegration && claudeLiveActivity
+            && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0)
+    }
+
+    /// The crab (or bell) beside the music bars, never over the album art.
+    private var showsClaudeBesideMusic: Bool {
+        claudeActivityWanted && claudeBesideMusic
+    }
+
+    /// Extra width the music activity's right side gets for the crab.
+    private var claudeBesideMusicWidth: CGFloat {
+        showsClaudeBesideMusic ? max(0, vm.effectiveClosedNotchHeight - 12) + 4 : 0
+    }
+
+    /// Mirrors the condition of the music branch in the closed-notch layout,
+    /// including the InlineHUD branch that takes precedence over it.
+    private var showsMusicLiveActivity: Bool {
+        let inlineHUDShowing = coordinator.sneakPeek.show && Defaults[.inlineHUD]
+            && coordinator.sneakPeek.type != .music && coordinator.sneakPeek.type != .battery
+        return !inlineHUDShowing
+            && (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
+            && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
+            && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
+    }
+
+    /// Only the right side grows for the crab. The notch is laid out centred,
+    /// so shifting it right by half the extra keeps the left edge where it was
+    /// and the black middle over the real notch.
+    private var closedNotchShiftX: CGFloat {
+        showsMusicLiveActivity ? claudeBesideMusicWidth / 2 : 0
+    }
+
+    /// Claude on its own, when no music activity is showing.
+    private var showsClaudeLiveActivity: Bool {
+        claudeActivityWanted
             && vm.notchState == .closed && !vm.hideOnClosed
             && !coordinator.expandingView.show
-            && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0)
     }
 
     private var computedChinWidth: CGFloat {
@@ -86,12 +119,12 @@ struct ContentView: View {
             && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
         {
             chinWidth = openNotchSize.width
-        } else if showsClaudeLiveActivity {
-            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
         {
+            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20) + claudeBesideMusicWidth
+        } else if showsClaudeLiveActivity {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if !coordinator.expandingView.show && vm.notchState == .closed
             && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace]
@@ -151,6 +184,8 @@ struct ContentView: View {
                         width: vm.notchState == .open ? vm.notchSize.width : nil,
                         height: vm.notchState == .open ? vm.notchSize.height : nil
                     )
+                    .offset(x: closedNotchShiftX)
+                    .animation(.smooth, value: closedNotchShiftX)
                     // Anchored to the top so it grows down and outwards from the
                     // bezel, the way the real notch is attached to the edge.
                     .scaleEffect(hoverBloatScale, anchor: .top)
@@ -238,6 +273,7 @@ struct ContentView: View {
                     Rectangle()
                         .fill(Color.black.opacity(0.01))
                         .frame(width: computedChinWidth, height: vm.chinHeight)
+                        .offset(x: closedNotchShiftX)
                 }
             }
         }
@@ -326,15 +362,15 @@ struct ContentView: View {
                       } else if coordinator.sneakPeek.show && Defaults[.inlineHUD] && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && vm.notchState == .closed {
                           InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(.opacity)
+                      } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
+                          MusicLiveActivity()
+                              .frame(alignment: .center)
                       } else if showsClaudeLiveActivity {
                           ClaudeLiveActivity(
                               height: vm.effectiveClosedNotchHeight,
                               middleWidth: vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
                           )
                           .transition(.opacity)
-                      } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
-                          MusicLiveActivity()
-                              .frame(alignment: .center)
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
                        } else if vm.notchState == .open {
@@ -495,7 +531,7 @@ struct ContentView: View {
                             + -cornerRadiusInsets.closed.top
                 )
 
-            HStack {
+            HStack(spacing: 4) {
                 if useMusicVisualizer {
                     // The gradient is applied inside the view now. Masking a
                     // SwiftUI gradient with this animating AppKit view forced a
@@ -510,13 +546,16 @@ struct ContentView: View {
                     .frame(width: 16, height: 12)
                     .matchedGeometryEffect(id: "spectrum", in: albumArtNamespace)
                 }
+                if showsClaudeBesideMusic {
+                    ClaudeSideIndicator(size: max(0, vm.effectiveClosedNotchHeight - 12))
+                }
             }
             .frame(
                 width: max(
                     0,
                     vm.effectiveClosedNotchHeight - 12
                         + gestureProgress / 2
-                ),
+                ) + claudeBesideMusicWidth,
                 height: max(
                     0,
                     vm.effectiveClosedNotchHeight - 12
