@@ -82,6 +82,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             screenUnlockedObserver = nil
         }
         MusicManager.shared.destroy()
+        ClaudeCodeManager.shared.stop()
         SystemAudioMonitor.shared.disable()
         cleanupDragDetectors()
         cleanupWindows()
@@ -353,6 +354,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // so it must never happen unless the user asked for it.
         if Defaults[.reactiveVisualizer] {
             SystemAudioMonitor.shared.enable()
+            ClaudeCodeManager.shared.start()
         }
 
 
