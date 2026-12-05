@@ -355,7 +355,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if Defaults[.reactiveVisualizer] {
             SystemAudioMonitor.shared.enable()
         }
-        ClaudeCodeManager.shared.start()
+        if Defaults[.claudeIntegration] {
+            ClaudeCodeManager.shared.start()
+        }
 
 
         NotificationCenter.default.addObserver(

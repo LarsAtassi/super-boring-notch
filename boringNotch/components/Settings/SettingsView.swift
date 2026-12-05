@@ -54,6 +54,9 @@ struct SettingsView: View {
                     NavigationLink(value: "Shelf") {
                         Label("Shelf", systemImage: "tray.full")
                     }
+                    NavigationLink(value: "Claude") {
+                        Label("Claude", systemImage: "terminal")
+                    }
                 }
 
                 Section("System") {
@@ -104,6 +107,8 @@ struct SettingsView: View {
                     Shortcuts()
                 case "AppleShortcuts":
                     AppleShortcutsSettings()
+                case "Claude":
+                    ClaudeSettings()
                 case "Extensions":
                     GeneralSettings()
                 case "Advanced":

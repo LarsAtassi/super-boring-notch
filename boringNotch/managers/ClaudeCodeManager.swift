@@ -4,8 +4,15 @@
 // Created by L-R-A
 
 
+import Defaults
 import Foundation
 import Network
+
+extension Defaults.Keys {
+    /// Listen for Claude Code hook events on localhost. Off by default: it opens
+    /// a local port. hooks must be configured in ~/.claude/settings.json
+    static let claudeIntegration = Key<Bool>("claudeIntegration", default: false)
+}
 
 final class ClaudeCodeManager: ObservableObject {
     static let shared = ClaudeCodeManager()
@@ -64,6 +71,13 @@ final class ClaudeCodeManager: ObservableObject {
         listener?.cancel()
         listener = nil
         isListening = false
+        // No more events will arrive, so anything still listed would be stale.
+        sessions.removeAll()
+    }
+
+    /// Starts or stops the listener to match the setting.
+    func setEnabled(_ enabled: Bool) {
+        enabled ? start() : stop()
     }
 
     // Routing

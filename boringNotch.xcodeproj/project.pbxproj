@@ -115,6 +115,7 @@
 		77F62279538B55FBBAD471A3 /* ShortcutGridLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07ACAA51BAB456D7954BD38E /* ShortcutGridLayout.swift */; };
 		87F97C709E6051EB902E20FA /* LayoutSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C2775558BB57F7966CFE1A /* LayoutSettingsView.swift */; };
 		8EADF9D525155316AEFA98E2 /* SystemAudioMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F49966678ACA57BFA00161B3 /* SystemAudioMonitor.swift */; };
+		C1A0DE0230C5000100A1B2C3 /* ClaudeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0DE0130C5000100A1B2C3 /* ClaudeSettingsView.swift */; };
 		90D5463BB6A35A1ABC33FBEF /* AppleShortcutsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF472BF58A5AD49166376C /* AppleShortcutsSettingsView.swift */; };
 		9A0887322C7A693000C160EA /* TabButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0887312C7A693000C160EA /* TabButton.swift */; };
 		9A0887352C7AFF8E00C160EA /* TabSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0887342C7AFF8E00C160EA /* TabSelectionView.swift */; };
@@ -296,6 +297,7 @@
 		9A0887342C7AFF8E00C160EA /* TabSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabSelectionView.swift; sourceTree = "<group>"; };
 		9A987A032C73CA66005CA465 /* ShelfView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ShelfView.swift; sourceTree = "<group>"; };
 		9AB0C6BB2C73C9CB00F7CD30 /* NotchHomeView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NotchHomeView.swift; sourceTree = "<group>"; };
+		C1A0DE0130C5000100A1B2C3 /* ClaudeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeSettingsView.swift; sourceTree = "<group>"; };
 		A5FF472BF58A5AD49166376C /* AppleShortcutsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleShortcutsSettingsView.swift; sourceTree = "<group>"; };
 		B10348D82C74E56000475897 /* ConditionalModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConditionalModifier.swift; sourceTree = "<group>"; };
 		B10F84A22C6C9596009F3026 /* TestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestView.swift; sourceTree = "<group>"; };
@@ -752,6 +754,7 @@
 			children = (
 				11F748832ECB27DC00F841DB /* MusicSlotConfigurationView.swift */,
 				11C5E3152DFE88510065821E /* SettingsView.swift */,
+				C1A0DE0130C5000100A1B2C3 /* ClaudeSettingsView.swift */,
 				A5FF472BF58A5AD49166376C /* AppleShortcutsSettingsView.swift */,
 				D5C2775558BB57F7966CFE1A /* LayoutSettingsView.swift */,
 				11C5E3112DFE85970065821E /* SettingsWindowController.swift */,
@@ -1024,6 +1027,7 @@
 				B10F84A32C6C9596009F3026 /* TestView.swift in Sources */,
 				1443E7F32C609DCE0027C1FC /* matters.swift in Sources */,
 				11C5E3162DFE88510065821E /* SettingsView.swift in Sources */,
+				C1A0DE0230C5000100A1B2C3 /* ClaudeSettingsView.swift in Sources */,
 				90D5463BB6A35A1ABC33FBEF /* AppleShortcutsSettingsView.swift in Sources */,
 				87F97C709E6051EB902E20FA /* LayoutSettingsView.swift in Sources */,
 				1153BD932D986E4300979FB0 /* AppleMusicController.swift in Sources */,
