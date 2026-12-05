@@ -150,6 +150,7 @@
 		CF8D4BABB0015A549C9C2828 /* NotchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD81FF8DA0F511D99606556 /* NotchPanel.swift */; };
 		F31824BC30C450D100857C9D /* ClaudeCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31824BB30C450D100857C9D /* ClaudeCodeManager.swift */; };
 		F31824BE30C450E500857C9D /* ClaudeCodeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31824BD30C450E500857C9D /* ClaudeCodeModel.swift */; };
+		C1A0DE0430C5000100A1B2C3 /* ClaudeLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0DE0330C5000100A1B2C3 /* ClaudeLiveActivity.swift */; };
 		F31824C130C4511000857C9D /* ClaudePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31824BF30C4511000857C9D /* ClaudePanelView.swift */; };
 		F38DE6482D8243E7008B5C6D /* BatteryActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F38DE6472D8243E2008B5C6D /* BatteryActivityManager.swift */; };
 		FFDEB88E2C865618B7D889AB /* ShortcutItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1A22DB9B6956809FB19120 /* ShortcutItem.swift */; };
@@ -325,6 +326,7 @@
 		D5C2775558BB57F7966CFE1A /* LayoutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutSettingsView.swift; sourceTree = "<group>"; };
 		F31824BB30C450D100857C9D /* ClaudeCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeManager.swift; sourceTree = "<group>"; };
 		F31824BD30C450E500857C9D /* ClaudeCodeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeModel.swift; sourceTree = "<group>"; };
+		C1A0DE0330C5000100A1B2C3 /* ClaudeLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeLiveActivity.swift; sourceTree = "<group>"; };
 		F31824BF30C4511000857C9D /* ClaudePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudePanelView.swift; sourceTree = "<group>"; };
 		F38DE6472D8243E2008B5C6D /* BatteryActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryActivityManager.swift; sourceTree = "<group>"; };
 		F49966678ACA57BFA00161B3 /* SystemAudioMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudioMonitor.swift; sourceTree = "<group>"; };
@@ -798,6 +800,7 @@
 		F31824C030C4511000857C9D /* Claude */ = {
 			isa = PBXGroup;
 			children = (
+				C1A0DE0330C5000100A1B2C3 /* ClaudeLiveActivity.swift */,
 				F31824BF30C4511000857C9D /* ClaudePanelView.swift */,
 			);
 			path = Claude;
@@ -952,6 +955,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				115C12EC2ED3D003009754CA /* OpenNotchHUD.swift in Sources */,
+				C1A0DE0430C5000100A1B2C3 /* ClaudeLiveActivity.swift in Sources */,
 				F31824C130C4511000857C9D /* ClaudePanelView.swift in Sources */,
 				F31824BC30C450D100857C9D /* ClaudeCodeManager.swift in Sources */,
 				14C08BB92C8DE4B1000F8AA0 /* BoringCalendar.swift in Sources */,

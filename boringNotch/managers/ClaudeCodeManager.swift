@@ -4,6 +4,7 @@
 // Created by L-R-A
 
 
+import AppKit
 import Combine
 import Defaults
 import Foundation
@@ -18,6 +19,10 @@ extension Defaults.Keys {
     /// Also show Claude as a panel in the Home grid. Off by default: in a full
     /// row it wraps the grid onto a second row and squeezes the other panels.
     static let showClaudePanel = Key<Bool>("showClaudePanel", default: false)
+    /// Ring a bell when a session starts waiting for the user.
+    static let claudeInputSound = Key<Bool>("claudeInputSound", default: true)
+    /// Show the dancing crab in the closed notch while Claude works.
+    static let claudeLiveActivity = Key<Bool>("claudeLiveActivity", default: true)
 }
 
 final class ClaudeCodeManager: ObservableObject {
@@ -29,6 +34,34 @@ final class ClaudeCodeManager: ObservableObject {
     @Published private(set) var usage: ClaudeUsage?
 
     private var settingObserver: AnyCancellable?
+
+    /// Summed cost of the open sessions, or nil when none has reported any.
+    /// Only meaningful for API billing; plan users see limits instead.
+    var totalSessionCost: Double? {
+        let costs = sessions.values.compactMap(\.costUSD)
+        return costs.isEmpty ? nil : costs.reduce(0, +)
+    }
+
+    static func formatCost(_ cost: Double) -> String {
+        String(format: "$%.2f", cost)
+    }
+
+    /// Sessions blocked until the user answers: a permission prompt, a
+    /// question, or Claude sitting idle at the prompt.
+    var sessionsNeedingInput: Int {
+        sessions.values.filter { $0.status == .waitingForInput }.count
+    }
+
+    /// Notification types that mean Claude is waiting on the user. Others,
+    /// like auth_success, are just informational.
+    private static let inputNotificationTypes: Set<String> = [
+        "permission_prompt", "idle_prompt", "elicitation_dialog",
+    ]
+
+    /// Agents working right now across every session.
+    var activeAgentCount: Int {
+        sessions.values.reduce(0) { $0 + $1.activeAgentCount }
+    }
 
     var activeSessions: [ClaudeSession] {
         sessions.values.sorted { $0.startedAt < $1.startedAt }
@@ -119,7 +152,7 @@ final class ClaudeCodeManager: ObservableObject {
                 applyUsage(payload)
                 // Claude Code shows whatever the status line command prints,
                 // and the command is just curl, so this reply is the status line.
-                return statusLineText(model: payload.model?.displayName)
+                return statusLineText(model: payload.model?.displayName, cost: payload.cost?.totalCostUsd)
             } catch {
                 print("[Claude] Bad status line payload: \(error)")
                 return nil
@@ -142,9 +175,36 @@ final class ClaudeCodeManager: ObservableObject {
         case "SessionEnd":
             sessions.removeValue(forKey: event.sessionId)
 
-        // case "UserPromptSubmit": update(event) { $0.status = .working }
-        // case "Notification":     update(event) { $0.status = .waitingForInput }
-        // case "Stop":             update(event) { $0.status = .idle }
+        case "UserPromptSubmit":
+            update(event) { $0.status = .working }
+
+        case "Stop":
+            // The main agent finished its turn. Subagents are left alone:
+            // background ones can outlive the turn and report their own stop.
+            update(event) { $0.status = .idle }
+
+        case "SubagentStart":
+            guard let agentId = event.agentId else { return update(event) { _ in } }
+            update(event) { $0.subagents[agentId] = event.agentType ?? "agent" }
+
+        case "SubagentStop":
+            guard let agentId = event.agentId else { return update(event) { _ in } }
+            update(event) { _ = $0.subagents.removeValue(forKey: agentId) }
+
+        case "Notification":
+            guard let type = event.notificationType, Self.inputNotificationTypes.contains(type) else {
+                return update(event) { _ in }
+            }
+            let wasWaiting = sessions[event.sessionId]?.status == .waitingForInput
+            update(event) { $0.status = .waitingForInput }
+            // Once per wait, not again for every reminder while still waiting.
+            if !wasWaiting { ringBell() }
+
+        case "PostToolUse", "PostToolUseFailure":
+            // A tool finished, so whatever permission it waited on was answered.
+            update(event) { session in
+                if session.status == .waitingForInput { session.status = .working }
+            }
 
         default:
             // A session that began before the app launched never sent
@@ -153,9 +213,21 @@ final class ClaudeCodeManager: ObservableObject {
         }
     }
 
+    private func ringBell() {
+        guard Defaults[.claudeInputSound] else { return }
+        NSSound(named: "Glass")?.play()
+    }
+
     // Usage
 
     private func applyUsage(_ payload: ClaudeStatusLinePayload) {
+        // Only sessions the hooks already know about: a status line arriving
+        // just after SessionEnd must not bring the session back.
+        if let id = payload.sessionId, let cost = payload.cost?.totalCostUsd,
+           sessions[id] != nil, sessions[id]?.costUSD != cost {
+            sessions[id]?.costUSD = cost
+        }
+
         // Plan limits belong to the account, so any session's status line is
         // current. API-key users get none: keep what's shown instead of blanking it.
         guard let limits = payload.rateLimits else { return }
@@ -171,10 +243,14 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// e.g. "Opus · 5h 23% · 7d 41%". Uses the stored usage rather than this
     /// payload alone, so a window missing from one update still shows.
-    private func statusLineText(model: String?) -> String {
+    private func statusLineText(model: String?, cost: Double?) -> String {
         let now = Date()
         var parts: [String] = []
         if let model { parts.append(model) }
+        // No plan limits means API billing, where the cost is what matters.
+        if usage == nil, let cost, cost > 0 {
+            parts.append(Self.formatCost(cost))
+        }
         if let window = usage?.fiveHour {
             parts.append("5h \(Int(window.percentage(at: now).rounded()))%")
         }

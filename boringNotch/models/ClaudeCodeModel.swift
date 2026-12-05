@@ -17,6 +17,13 @@ struct ClaudeHookEvent: Decodable {
 
     // SessionEnd
     let reason: String? // clear | resume | logout | prompt_input_exit | other
+
+    // SubagentStart / SubagentStop (also set on any event fired inside a subagent)
+    let agentId: String?
+    let agentType: String? // e.g. "Explore", "general-purpose", "my-plugin:reviewer"
+
+    // Notification
+    let notificationType: String? // permission_prompt | idle_prompt | elicitation_dialog | ...
 }
 
 enum ClaudeSessionStatus: Equatable {
@@ -28,8 +35,15 @@ enum ClaudeSessionStatus: Equatable {
 /// Model name
 /// Plan limits
 struct ClaudeStatusLinePayload: Decodable {
+    let sessionId: String?
     let model: Model?
     let rateLimits: RateLimits?
+    let cost: Cost?
+
+    /// Claude Code's own estimate at list price; resets on /clear.
+    struct Cost: Decodable {
+        let totalCostUsd: Double?
+    }
 
     struct Model: Decodable {
         let displayName: String?
@@ -77,6 +91,15 @@ struct ClaudeSession: Identifiable, Equatable {
     var startedAt = Date()
     var lastActivity = Date()
     var status: ClaudeSessionStatus = .idle
+    /// This session's cost estimate from the status line, in USD.
+    var costUSD: Double?
+    /// Subagents running right now, agent_id → agent_type.
+    var subagents: [String: String] = [:]
+
+    /// The main agent while it works on a prompt, plus each running subagent.
+    var activeAgentCount: Int {
+        (status == .working ? 1 : 0) + subagents.count
+    }
 
     var projectName: String {
         cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Claude"

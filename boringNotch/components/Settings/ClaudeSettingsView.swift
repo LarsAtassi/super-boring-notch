@@ -12,6 +12,8 @@ struct ClaudeSettings: View {
     @Default(.claudeIntegration) var claudeIntegration
     @Default(.showClaudeTab) var showClaudeTab
     @Default(.showClaudePanel) var showClaudePanel
+    @Default(.claudeInputSound) var claudeInputSound
+    @Default(.claudeLiveActivity) var claudeLiveActivity
     @ObservedObject private var claude = ClaudeCodeManager.shared
     @State private var copied = false
 
@@ -54,6 +56,8 @@ struct ClaudeSettings: View {
                 Section {
                     Toggle("Show in its own tab", isOn: $showClaudeTab)
                     Toggle("Show as a panel on Home", isOn: $showClaudePanel)
+                    Toggle("Dancing crab in the closed notch while Claude works", isOn: $claudeLiveActivity)
+                    Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
                 } header: {
                     Text("Where to show it")
                 } footer: {
@@ -80,14 +84,21 @@ struct ClaudeSettings: View {
         }
     }
 
-    /// Hooks for the session events, and a status line that is just curl:
+    /// Hooks for sessions, prompts and subagents, and a status line that is just curl:
     /// the app replies to /usage with the text Claude Code shows.
     /// SessionEnd runs in the foreground so it isn't cut off as Claude exits.
     static let setupJSON = #"""
     {
       "hooks": {
         "SessionStart": [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
-        "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event" }] }]
+        "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event" }] }],
+        "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "Stop":             [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "SubagentStart":    [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "SubagentStop":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "Notification":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "PostToolUse":      [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "PostToolUseFailure":[{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }]
       },
       "statusLine": {
         "type": "command",

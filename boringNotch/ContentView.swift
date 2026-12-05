@@ -20,6 +20,9 @@ struct ContentView: View {
 
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject var musicManager = MusicManager.shared
+    @ObservedObject var claude = ClaudeCodeManager.shared
+    @Default(.claudeIntegration) var claudeIntegration
+    @Default(.claudeLiveActivity) var claudeLiveActivity
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
@@ -67,6 +70,15 @@ struct ContentView: View {
         return 1 + Defaults[.hoverBloatAmount]
     }
 
+    /// Claude is working or waiting on the user. Takes the music activity's
+    /// place while it lasts: it's short-lived and more likely to need you.
+    private var showsClaudeLiveActivity: Bool {
+        claudeIntegration && claudeLiveActivity
+            && vm.notchState == .closed && !vm.hideOnClosed
+            && !coordinator.expandingView.show
+            && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0)
+    }
+
     private var computedChinWidth: CGFloat {
         var chinWidth: CGFloat = vm.closedNotchSize.width
 
@@ -74,6 +86,8 @@ struct ContentView: View {
             && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
         {
             chinWidth = openNotchSize.width
+        } else if showsClaudeLiveActivity {
+            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
@@ -312,6 +326,12 @@ struct ContentView: View {
                       } else if coordinator.sneakPeek.show && Defaults[.inlineHUD] && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && vm.notchState == .closed {
                           InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(.opacity)
+                      } else if showsClaudeLiveActivity {
+                          ClaudeLiveActivity(
+                              height: vm.effectiveClosedNotchHeight,
+                              middleWidth: vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
+                          )
+                          .transition(.opacity)
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
