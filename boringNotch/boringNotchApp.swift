@@ -82,6 +82,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             screenUnlockedObserver = nil
         }
         MusicManager.shared.destroy()
+        // Before the listener goes: without it Claude Code couldn't get the key.
+        ClaudeAPIMode.shared.detach()
         ClaudeCodeManager.shared.stop()
         SystemAudioMonitor.shared.disable()
         cleanupDragDetectors()

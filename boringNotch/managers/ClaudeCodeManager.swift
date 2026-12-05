@@ -127,7 +127,21 @@ final class ClaudeCodeManager: ObservableObject {
 
     /// Starts or stops the listener to match the setting.
     func setEnabled(_ enabled: Bool) {
-        enabled ? start() : stop()
+        if enabled {
+            start()
+            // API mode needs this listener to hand Claude Code the key.
+            if Defaults[.claudeAPIMode] { ClaudeAPIMode.shared.apply() }
+        } else {
+            // Without the listener the helper would fail every request:
+            // send Claude Code back to the plan first.
+            ClaudeAPIMode.shared.detach()
+            stop()
+        }
+    }
+
+    /// Plan limits from before switching to API billing would be stale.
+    func clearUsage() {
+        usage = nil
     }
 
     /// Follows the setting from now on. Called once at launch. Because it
@@ -161,6 +175,10 @@ final class ClaudeCodeManager: ObservableObject {
                 print("[Claude] Bad hook payload: \(error)")
             }
             return nil
+        case "/api-key":
+            // Claude Code's apiKeyHelper. Refused unless API mode is on and
+            // the request carries the helper's token. The key is never logged.
+            return ClaudeAPIMode.shared.keyForHelper(headers: request.headers)
         case "/usage":
             do {
                 let payload = try decoder.decode(ClaudeStatusLinePayload.self, from: request.body)

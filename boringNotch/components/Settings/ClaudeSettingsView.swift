@@ -16,8 +16,13 @@ struct ClaudeSettings: View {
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
     @Default(.claudeSessionHistory) var claudeSessionHistory
+    @Default(.claudeAPIMode) var claudeAPIMode
+    @Default(.claudeAPIBaseURL) var claudeAPIBaseURL
     @ObservedObject private var claude = ClaudeCodeManager.shared
+    @ObservedObject private var api = ClaudeAPIMode.shared
     @State private var copied = false
+    @State private var keyDraft = ""
+    @State private var urlDraft = ""
 
     var body: some View {
         Form {
@@ -74,6 +79,8 @@ struct ClaudeSettings: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                apiSection
             }
         }
         // Don't leave the notch on a tab that no longer exists.
@@ -133,6 +140,90 @@ struct ClaudeSettings: View {
             options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         )) ?? Data()
         return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: - API access
+
+    private var apiSection: some View {
+        Section {
+            Toggle("Use an API key instead of my Claude plan", isOn: $claudeAPIMode)
+                .onChange(of: claudeAPIMode) { _, on in
+                    if on {
+                        // Couldn't switch (no key, no file access, ...): stay off.
+                        if !api.apply() { claudeAPIMode = false }
+                    } else {
+                        api.detach()
+                    }
+                }
+
+            LabeledContent("API key") {
+                HStack {
+                    SecureField(api.hasKey ? "Saved in the Keychain" : "sk-ant-…", text: $keyDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(saveKey)
+                    Button("Save", action: saveKey)
+                        .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if api.hasKey {
+                        Button("Remove", role: .destructive) { api.removeKey() }
+                    }
+                }
+            }
+
+            LabeledContent("API URL") {
+                HStack {
+                    TextField("", text: $urlDraft, prompt: Text(ClaudeAPIMode.defaultBaseURL))
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(saveURL)
+                    Button("Apply", action: saveURL)
+                        .disabled(urlDraft == claudeAPIBaseURL)
+                }
+            }
+
+            LabeledContent("Claude Code settings") {
+                HStack {
+                    Text(api.settingsFilePath ?? "Not connected")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                    Button(api.settingsFilePath == nil ? "Choose…" : "Change…") {
+                        api.chooseSettingsFile()
+                    }
+                }
+            }
+
+            if let error = api.lastError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+            } else if claudeAPIMode && api.isActive {
+                Label("Claude Code is using your API key", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.caption)
+            }
+        } header: {
+            Text("API access")
+        } footer: {
+            Text("While this is on, Claude Code bills your API key instead of your Claude plan. The key stays in the macOS Keychain and Claude Code asks this app for it, so keep the app running; quitting it switches Claude Code back to your plan. \"Choose…\" gives the app access to ~/.claude/settings.json only. A changed API URL applies to new Claude Code sessions.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { urlDraft = claudeAPIBaseURL }
+    }
+
+    private func saveKey() {
+        api.saveKey(keyDraft)
+        keyDraft = ""
+    }
+
+    private func saveURL() {
+        guard let url = ClaudeAPIMode.validatedBaseURL(urlDraft) else {
+            urlDraft = claudeAPIBaseURL
+            return
+        }
+        claudeAPIBaseURL = url
+        urlDraft = url
+        // Rewrite settings.json with the new URL right away if API mode is on.
+        if claudeAPIMode, !api.apply() { claudeAPIMode = false }
     }
 
     private func leaveHiddenClaudeTab() {

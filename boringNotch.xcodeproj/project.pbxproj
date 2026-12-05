@@ -148,6 +148,7 @@
 		B1F0A0022E60000100000001 /* BrightnessManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F0A0012E60000100000001 /* BrightnessManager.swift */; };
 		B1FEB4992C7686630066EBBC /* PanGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FEB4982C7686630066EBBC /* PanGesture.swift */; };
 		CF8D4BABB0015A549C9C2828 /* NotchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD81FF8DA0F511D99606556 /* NotchPanel.swift */; };
+		C1A0DE0630C5000100A1B2C3 /* ClaudeAPIMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0DE0530C5000100A1B2C3 /* ClaudeAPIMode.swift */; };
 		F31824BC30C450D100857C9D /* ClaudeCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31824BB30C450D100857C9D /* ClaudeCodeManager.swift */; };
 		F31824BE30C450E500857C9D /* ClaudeCodeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31824BD30C450E500857C9D /* ClaudeCodeModel.swift */; };
 		C1A0DE0430C5000100A1B2C3 /* ClaudeLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0DE0330C5000100A1B2C3 /* ClaudeLiveActivity.swift */; };
@@ -324,6 +325,7 @@
 		B1FEB4982C7686630066EBBC /* PanGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanGesture.swift; sourceTree = "<group>"; };
 		BAD81FF8DA0F511D99606556 /* NotchPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchPanel.swift; sourceTree = "<group>"; };
 		D5C2775558BB57F7966CFE1A /* LayoutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutSettingsView.swift; sourceTree = "<group>"; };
+		C1A0DE0530C5000100A1B2C3 /* ClaudeAPIMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAPIMode.swift; sourceTree = "<group>"; };
 		F31824BB30C450D100857C9D /* ClaudeCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeManager.swift; sourceTree = "<group>"; };
 		F31824BD30C450E500857C9D /* ClaudeCodeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeModel.swift; sourceTree = "<group>"; };
 		C1A0DE0330C5000100A1B2C3 /* ClaudeLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeLiveActivity.swift; sourceTree = "<group>"; };
@@ -533,6 +535,7 @@
 		147163B52C5D804B0068B555 /* managers */ = {
 			isa = PBXGroup;
 			children = (
+				C1A0DE0530C5000100A1B2C3 /* ClaudeAPIMode.swift */,
 				F31824BB30C450D100857C9D /* ClaudeCodeManager.swift */,
 				11D58EA12E760AE100FA8377 /* ImageService.swift */,
 				F38DE6472D8243E2008B5C6D /* BatteryActivityManager.swift */,
@@ -957,6 +960,7 @@
 				115C12EC2ED3D003009754CA /* OpenNotchHUD.swift in Sources */,
 				C1A0DE0430C5000100A1B2C3 /* ClaudeLiveActivity.swift in Sources */,
 				F31824C130C4511000857C9D /* ClaudePanelView.swift in Sources */,
+				C1A0DE0630C5000100A1B2C3 /* ClaudeAPIMode.swift in Sources */,
 				F31824BC30C450D100857C9D /* ClaudeCodeManager.swift in Sources */,
 				14C08BB92C8DE4B1000F8AA0 /* BoringCalendar.swift in Sources */,
 				5955950D2E900ED800C66711 /* ApplicationRelauncher.swift in Sources */,
