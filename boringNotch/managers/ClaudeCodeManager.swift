@@ -4,6 +4,7 @@
 // Created by L-R-A
 
 
+import Combine
 import Defaults
 import Foundation
 import Network
@@ -12,6 +13,11 @@ extension Defaults.Keys {
     /// Listen for Claude Code hook events on localhost. Off by default: it opens
     /// a local port. hooks must be configured in ~/.claude/settings.json
     static let claudeIntegration = Key<Bool>("claudeIntegration", default: false)
+    /// Show Claude in its own tab of the opened notch, beside Home and Shelf.
+    static let showClaudeTab = Key<Bool>("showClaudeTab", default: true)
+    /// Also show Claude as a panel in the Home grid. Off by default: in a full
+    /// row it wraps the grid onto a second row and squeezes the other panels.
+    static let showClaudePanel = Key<Bool>("showClaudePanel", default: false)
 }
 
 final class ClaudeCodeManager: ObservableObject {
@@ -19,6 +25,10 @@ final class ClaudeCodeManager: ObservableObject {
 
     @Published private(set) var sessions: [String: ClaudeSession] = [:]
     @Published private(set) var isListening = false
+    /// Plan limits from the status line. Nil until the first one arrives.
+    @Published private(set) var usage: ClaudeUsage?
+
+    private var settingObserver: AnyCancellable?
 
     var activeSessions: [ClaudeSession] {
         sessions.values.sorted { $0.startedAt < $1.startedAt }
@@ -80,8 +90,21 @@ final class ClaudeCodeManager: ObservableObject {
         enabled ? start() : stop()
     }
 
+    /// Follows the setting from now on. Called once at launch. Because it
+    /// observes the stored value, the toggle in Settings → Claude and the panel
+    /// toggle in Settings → Layout both work, whichever one is flipped.
+    func activate() {
+        guard settingObserver == nil else { return }
+        settingObserver = Defaults.publisher(.claudeIntegration)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] change in
+                self?.setEnabled(change.newValue)
+            }
+    }
+
     // Routing
-    private func handle(_ request: HTTPRequest) {
+    /// Returns the text to send back, or nil for an empty reply.
+    private func handle(_ request: HTTPRequest) -> String? {
         switch request.path {
         case "/event":
             do {
@@ -89,10 +112,21 @@ final class ClaudeCodeManager: ObservableObject {
             } catch {
                 print("[Claude] Bad hook payload: \(error)")
             }
+            return nil
         case "/usage":
-            break // TODO: decode the status line JSON here
+            do {
+                let payload = try decoder.decode(ClaudeStatusLinePayload.self, from: request.body)
+                applyUsage(payload)
+                // Claude Code shows whatever the status line command prints,
+                // and the command is just curl, so this reply is the status line.
+                return statusLineText(model: payload.model?.displayName)
+            } catch {
+                print("[Claude] Bad status line payload: \(error)")
+                return nil
+            }
         default:
             print("[Claude] Unknown path \(request.path)")
+            return nil
         }
     }
 
@@ -119,6 +153,37 @@ final class ClaudeCodeManager: ObservableObject {
         }
     }
 
+    // Usage
+
+    private func applyUsage(_ payload: ClaudeStatusLinePayload) {
+        // Plan limits belong to the account, so any session's status line is
+        // current. API-key users get none: keep what's shown instead of blanking it.
+        guard let limits = payload.rateLimits else { return }
+
+        var next = usage ?? ClaudeUsage()
+        // Each window can be missing on its own; keep the last known value then.
+        if let window = ClaudeLimitWindow(limits.fiveHour) { next.fiveHour = window }
+        if let window = ClaudeLimitWindow(limits.sevenDay) { next.sevenDay = window }
+
+        // The status line re-runs every few seconds; only redraw on a change.
+        if next != usage { usage = next }
+    }
+
+    /// e.g. "Opus · 5h 23% · 7d 41%". Uses the stored usage rather than this
+    /// payload alone, so a window missing from one update still shows.
+    private func statusLineText(model: String?) -> String {
+        let now = Date()
+        var parts: [String] = []
+        if let model { parts.append(model) }
+        if let window = usage?.fiveHour {
+            parts.append("5h \(Int(window.percentage(at: now).rounded()))%")
+        }
+        if let window = usage?.sevenDay {
+            parts.append("7d \(Int(window.percentage(at: now).rounded()))%")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// Creates the session if needed, stamps activity, then applies `change`.
     private func update(_ event: ClaudeHookEvent, _ change: (inout ClaudeSession) -> Void) {
         var session = sessions[event.sessionId] ?? ClaudeSession(id: event.sessionId, cwd: event.cwd)
@@ -141,8 +206,7 @@ final class ClaudeCodeManager: ObservableObject {
             if let data { buffer.append(data) }
 
             if let request = HTTPRequest(parsing: buffer) {
-                self.handle(request)
-                let response = Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8)
+                let response = Self.httpResponse(body: self.handle(request))
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             } else if isComplete || error != nil || buffer.count > 1_000_000 {
                 connection.cancel()
@@ -150,6 +214,21 @@ final class ClaudeCodeManager: ObservableObject {
                 self.receive(on: connection, buffer: buffer)   // body not complete yet
             }
         }
+    }
+}
+
+extension ClaudeCodeManager {
+    /// 200 with a plain-text body, or 204 when there is nothing to say.
+    fileprivate static func httpResponse(body: String?) -> Data {
+        guard let body, !body.isEmpty else {
+            return Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8)
+        }
+        let bytes = Data(body.utf8)
+        let head = "HTTP/1.1 200 OK\r\n"
+            + "Content-Type: text/plain; charset=utf-8\r\n"
+            + "Content-Length: \(bytes.count)\r\n"
+            + "Connection: close\r\n\r\n"
+        return Data(head.utf8) + bytes
     }
 }
 

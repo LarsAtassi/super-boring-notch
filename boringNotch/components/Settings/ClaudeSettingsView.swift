@@ -10,15 +10,16 @@ import SwiftUI
 
 struct ClaudeSettings: View {
     @Default(.claudeIntegration) var claudeIntegration
+    @Default(.showClaudeTab) var showClaudeTab
+    @Default(.showClaudePanel) var showClaudePanel
     @ObservedObject private var claude = ClaudeCodeManager.shared
+    @State private var copied = false
 
     var body: some View {
         Form {
             Section {
+                // ClaudeCodeManager observes this setting itself, so no onChange.
                 Toggle("Show Claude Code activity", isOn: $claudeIntegration)
-                    .onChange(of: claudeIntegration) { _, on in
-                        ClaudeCodeManager.shared.setEnabled(on)
-                    }
                 if claudeIntegration {
                     ClaudeListenerStatusRow(
                         isListening: claude.isListening,
@@ -32,9 +33,75 @@ struct ClaudeSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            if claudeIntegration {
+                Section {
+                    HStack {
+                        Text("Claude Code settings")
+                        Spacer()
+                        Button(copied ? "Copied" : "Copy to Clipboard") {
+                            copySetup()
+                        }
+                    }
+                } header: {
+                    Text("Setup")
+                } footer: {
+                    Text("Paste into ~/.claude/settings.json, merging with anything already there, then start a new Claude Code session. The app can't edit that file itself: the macOS sandbox keeps it out of reach.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Toggle("Show in its own tab", isOn: $showClaudeTab)
+                    Toggle("Show as a panel on Home", isOn: $showClaudePanel)
+                } header: {
+                    Text("Where to show it")
+                } footer: {
+                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panels; arrange it under Layout.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
+        // Don't leave the notch on a tab that no longer exists.
+        .onChange(of: claudeIntegration) { _, _ in leaveHiddenClaudeTab() }
+        .onChange(of: showClaudeTab) { _, _ in leaveHiddenClaudeTab() }
         .formStyle(.grouped)
         .navigationTitle("Claude")
+    }
+
+    private func copySetup() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.setupJSON, forType: .string)
+        copied = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
+    }
+
+    /// Hooks for the session events, and a status line that is just curl:
+    /// the app replies to /usage with the text Claude Code shows.
+    /// SessionEnd runs in the foreground so it isn't cut off as Claude exits.
+    static let setupJSON = #"""
+    {
+      "hooks": {
+        "SessionStart": [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event", "async": true }] }],
+        "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/event" }] }]
+      },
+      "statusLine": {
+        "type": "command",
+        "command": "curl -s -m 1 -H 'Expect:' --data-binary @- http://localhost:7777/usage",
+        "refreshInterval": 5
+      }
+    }
+    """#
+
+    private func leaveHiddenClaudeTab() {
+        let coordinator = BoringViewCoordinator.shared
+        if coordinator.currentView == .claude && !(claudeIntegration && showClaudeTab) {
+            coordinator.currentView = .home
+        }
     }
 }
 

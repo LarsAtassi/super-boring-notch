@@ -20,6 +20,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
     case calendar
     case shortcuts
     case mirror
+    case claude
 
     var id: String { rawValue }
 
@@ -29,6 +30,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .calendar: return "Calendar"
         case .shortcuts: return "Shortcuts"
         case .mirror: return "Mirror"
+        case .claude: return "Claude"
         }
     }
 
@@ -38,6 +40,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .calendar: return "calendar"
         case .shortcuts: return "square.stack.3d.up.fill"
         case .mirror: return "web.camera"
+        case .claude: return "terminal"
         }
     }
 
@@ -47,6 +50,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .calendar: return "Your upcoming events and reminders"
         case .shortcuts: return "Buttons that run your Apple Shortcuts"
         case .mirror: return "Live camera preview"
+        case .claude: return "Claude Code plan limits, current and weekly"
         }
     }
 
@@ -57,6 +61,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .calendar: return Defaults[.showCalendar]
             case .shortcuts: return Defaults[.showShortcutsPanel]
             case .mirror: return Defaults[.showMirror]
+            case .claude: return Defaults[.showClaudePanel]
             }
         }
         nonmutating set {
@@ -65,6 +70,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .calendar: Defaults[.showCalendar] = newValue
             case .shortcuts: Defaults[.showShortcutsPanel] = newValue
             case .mirror: Defaults[.showMirror] = newValue
+            case .claude: Defaults[.showClaudePanel] = newValue
             }
         }
     }
@@ -74,7 +80,7 @@ extension Defaults.Keys {
     /// Order only — whether a panel is on lives in that panel's own key.
     static let notchPanelOrder = Key<[NotchPanel]>(
         "notchPanelOrder",
-        default: [.music, .calendar, .shortcuts, .mirror]
+        default: [.music, .calendar, .shortcuts, .mirror, .claude]
     )
 
     /// Columns in the opened notch's grid.
@@ -94,7 +100,7 @@ extension NotchPanel {
     var defaultSpan: Int {
         switch self {
         case .music: return 2
-        case .calendar, .shortcuts, .mirror: return 1
+        case .calendar, .shortcuts, .mirror, .claude: return 1
         }
     }
 
