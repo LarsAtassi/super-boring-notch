@@ -15,6 +15,8 @@ enum ClaudeColors {
 
 struct ClaudePanelView: View {
     @ObservedObject private var claude = ClaudeCodeManager.shared
+    /// The agent list replaces the usage while open.
+    @State private var showingAgents = false
 
     var body: some View {
         // Redraws every 30s so the countdowns tick and a window whose reset
@@ -22,7 +24,15 @@ struct ClaudePanelView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 8) {
                 header
-                if let usage = claude.usage {
+                if showingAgents {
+                    ClaudeAgentList(
+                        agents: claude.activeAgents,
+                        showsProject: claude.sessions.count > 1,
+                        now: context.date
+                    ) {
+                        showingAgents = false
+                    }
+                } else if let usage = claude.usage {
                     ClaudeLimitRow(title: "Current session", window: usage.fiveHour, now: context.date)
                     ClaudeLimitRow(title: "Weekly", window: usage.sevenDay, now: context.date)
                 } else if let cost = claude.totalSessionCost, cost > 0 {
@@ -35,6 +45,10 @@ struct ClaudePanelView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        // Nothing left to list: go back to the usage on its own.
+        .onChange(of: claude.activeAgentCount) { _, count in
+            if count == 0 { showingAgents = false }
         }
     }
 
@@ -63,7 +77,14 @@ struct ClaudePanelView: View {
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
             } else if claude.activeAgentCount > 0 {
-                ClaudeAgentIndicator(count: claude.activeAgentCount)
+                Button {
+                    withAnimation(.smooth(duration: 0.25)) { showingAgents.toggle() }
+                } label: {
+                    ClaudeAgentIndicator(count: claude.activeAgentCount, expanded: showingAgents)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(showingAgents ? "Back to usage" : "Show what each agent is doing")
             } else if !claude.sessions.isEmpty {
                 Text(claude.sessions.count == 1 ? "1 session" : "\(claude.sessions.count) sessions")
                     .font(.system(size: 10))
@@ -167,6 +188,7 @@ private struct ClaudeUsageBar: View {
 /// it answers a prompt, plus every subagent it has running.
 private struct ClaudeAgentIndicator: View {
     let count: Int
+    var expanded = false
     @State private var pulsing = false
 
     var body: some View {
@@ -181,6 +203,118 @@ private struct ClaudeAgentIndicator: View {
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(ClaudeColors.cream.opacity(0.8))
+            // Says it can be clicked, and which way it goes.
+            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(ClaudeColors.cream.opacity(0.5))
         }
+    }
+}
+
+/// What each active agent is doing: its model, its current task, and who
+/// gave it that task.
+private struct ClaudeAgentList: View {
+    let agents: [ClaudeAgentInfo]
+    let showsProject: Bool
+    let now: Date
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: onBack) {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 8, weight: .bold))
+                    Text("Usage")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(ClaudeColors.cream.opacity(0.55))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if agents.isEmpty {
+                Text("No agents running")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(agents) { agent in
+                            ClaudeAgentRow(agent: agent, showsProject: showsProject, now: now)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+    }
+}
+
+private struct ClaudeAgentRow: View {
+    let agent: ClaudeAgentInfo
+    let showsProject: Bool
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(ClaudeColors.coral)
+                    .frame(width: 5, height: 5)
+                Text(agent.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(ClaudeColors.cream)
+                    .lineLimit(1)
+                // A subagent with no model in its call runs on its definition's
+                // default, which the hooks don't report.
+                Text(agent.model ?? "agent default")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(ClaudeColors.coral)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(ClaudeColors.coral.opacity(0.15)))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if showsProject {
+                    Text(agent.projectName)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(ClaudeColors.cream.opacity(0.45))
+                        .lineLimit(1)
+                }
+            }
+
+            if let summary = agent.summary {
+                Text(summary)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(ClaudeColors.cream.opacity(0.9))
+                    .lineLimit(1)
+            }
+            Text(agent.task ?? "Task not reported")
+                .font(.system(size: 10))
+                .foregroundStyle(ClaudeColors.cream.opacity(agent.task == nil ? 0.35 : 0.65))
+                .lineLimit(2)
+                .help(agent.task ?? "")
+
+            Text("\(askedByText) · \(elapsedText)")
+                .font(.system(size: 9.5))
+                .foregroundStyle(ClaudeColors.cream.opacity(0.45))
+        }
+    }
+
+    private var askedByText: String {
+        switch agent.askedBy {
+        case .user: return "Asked by you"
+        case .mainAgent: return "Asked by the main agent"
+        case .subagent(let type): return "Asked by the \(type) agent"
+        }
+    }
+
+    private var elapsedText: String {
+        let seconds = max(0, Int(now.timeIntervalSince(agent.startedAt)))
+        if seconds < 60 { return "just now" }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
     }
 }

@@ -188,16 +188,33 @@ final class ClaudeCodeManager: ObservableObject {
             sessions.removeValue(forKey: event.sessionId)
 
         case "UserPromptSubmit":
-            update(event) { $0.status = .working }
+            update(event) { session in
+                session.status = .working
+                session.currentPrompt = event.prompt.map(Self.clipped)
+                session.currentPromptAt = Date()
+            }
 
         case "Stop":
             // The main agent finished its turn. Subagents are left alone:
             // background ones can outlive the turn and report their own stop.
-            update(event) { $0.status = .idle }
+            update(event) { session in
+                session.status = .idle
+                session.pendingSpawns.removeAll() // calls that never started
+            }
 
         case "SubagentStart":
             guard let agentId = event.agentId else { return update(event) { _ in } }
-            update(event) { $0.subagents[agentId] = event.agentType ?? "agent" }
+            let type = event.agentType ?? "agent"
+            update(event) { session in
+                let spawn = Self.takeSpawn(for: type, from: &session.pendingSpawns)
+                session.subagents[agentId] = ClaudeSubagent(
+                    type: type,
+                    summary: spawn?.summary,
+                    task: spawn?.task,
+                    model: spawn?.model,
+                    askedBy: spawn?.askedBy ?? .mainAgent
+                )
+            }
 
         case "SubagentStop":
             guard let agentId = event.agentId else { return update(event) { _ in } }
@@ -219,6 +236,24 @@ final class ClaudeCodeManager: ObservableObject {
             // The hook is matched to AskUserQuestion, but check anyway.
             if event.toolName == "AskUserQuestion" {
                 markWaiting(event)
+            } else if event.toolName == "Agent" || event.toolName == "Task" {
+                // A subagent is about to start: note what it was asked, and by
+                // whom. agent_id is set when the call comes from a subagent.
+                update(event) { session in
+                    let askedBy: ClaudeAsker
+                    if let caller = event.agentId {
+                        askedBy = .subagent(type: session.subagents[caller]?.type ?? event.agentType ?? "subagent")
+                    } else {
+                        askedBy = .mainAgent
+                    }
+                    session.pendingSpawns.append(ClaudePendingSpawn(
+                        subagentType: event.toolInput?.subagentType,
+                        summary: event.toolInput?.description,
+                        task: event.toolInput?.prompt.map(Self.clipped),
+                        model: event.toolInput?.model,
+                        askedBy: askedBy
+                    ))
+                }
             } else {
                 update(event) { _ in }
             }
@@ -233,6 +268,58 @@ final class ClaudeCodeManager: ObservableObject {
             // A session that began before the app launched never sent
             // SessionStart. Create it from whatever event arrives first.
             update(event) { _ in }
+        }
+    }
+
+    /// Prompts can be long; the notch only ever shows a few lines.
+    private static func clipped(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count > 600 ? String(trimmed.prefix(600)) + "…" : trimmed
+    }
+
+    /// The pending Agent call this subagent came from: the first with the same
+    /// type, or one that named no type (the default general-purpose agent).
+    private static func takeSpawn(for type: String, from pending: inout [ClaudePendingSpawn]) -> ClaudePendingSpawn? {
+        let index = pending.firstIndex { $0.subagentType == type }
+            ?? pending.firstIndex { $0.subagentType == nil && type == "general-purpose" }
+        guard let index else { return nil }
+        return pending.remove(at: index)
+    }
+
+    /// Everyone working right now: each session's main agent while it answers
+    /// a prompt, then its subagents, oldest first.
+    var activeAgents: [ClaudeAgentInfo] {
+        sessions.values.sorted { $0.startedAt < $1.startedAt }.flatMap { session -> [ClaudeAgentInfo] in
+            var agents: [ClaudeAgentInfo] = []
+            if session.status == .working {
+                agents.append(ClaudeAgentInfo(
+                    id: session.id,
+                    sessionID: session.id,
+                    projectName: session.projectName,
+                    name: "Main agent",
+                    model: session.model,
+                    summary: nil,
+                    task: session.currentPrompt,
+                    askedBy: .user,
+                    startedAt: session.currentPromptAt ?? session.lastActivity
+                ))
+            }
+            agents += session.subagents
+                .sorted { $0.value.startedAt < $1.value.startedAt }
+                .map { id, subagent in
+                    ClaudeAgentInfo(
+                        id: id,
+                        sessionID: session.id,
+                        projectName: session.projectName,
+                        name: subagent.type,
+                        model: subagent.model,
+                        summary: subagent.summary,
+                        task: subagent.task,
+                        askedBy: subagent.askedBy,
+                        startedAt: subagent.startedAt
+                    )
+                }
+            return agents
         }
     }
 
@@ -271,9 +358,13 @@ final class ClaudeCodeManager: ObservableObject {
     private func applyUsage(_ payload: ClaudeStatusLinePayload) {
         // Only sessions the hooks already know about: a status line arriving
         // just after SessionEnd must not bring the session back.
-        if let id = payload.sessionId, let cost = payload.cost?.totalCostUsd,
-           sessions[id] != nil, sessions[id]?.costUSD != cost {
-            sessions[id]?.costUSD = cost
+        if let id = payload.sessionId, sessions[id] != nil {
+            if let cost = payload.cost?.totalCostUsd, sessions[id]?.costUSD != cost {
+                sessions[id]?.costUSD = cost
+            }
+            if let model = payload.model?.displayName, sessions[id]?.model != model {
+                sessions[id]?.model = model
+            }
         }
 
         // Plan limits belong to the account, so any session's status line is

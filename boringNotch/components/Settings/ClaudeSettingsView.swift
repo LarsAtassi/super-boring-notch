@@ -49,7 +49,7 @@ struct ClaudeSettings: View {
                 } header: {
                     Text("Setup")
                 } footer: {
-                    Text("Append this into ~/.claude/settings.json.")
+                    Text("Append this to your ~/.claude/settings.json.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -99,8 +99,9 @@ struct ClaudeSettings: View {
         "PermissionRequest", "PreToolUse",
     ]
 
-    /// PreToolUse fires for every tool; only questions to the user matter.
-    static let hookMatchers = ["PreToolUse": "AskUserQuestion"]
+    /// PreToolUse fires for every tool; only questions to the user and
+    /// subagent launches (Agent, called Task in older versions) matter.
+    static let hookMatchers = ["PreToolUse": "AskUserQuestion|Agent|Task"]
 
     /// The hooks plus a status line that is just curl: the app replies to
     /// /usage with the text Claude Code shows.

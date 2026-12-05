@@ -65,6 +65,10 @@ struct ClaudeSideIndicator: View {
 /// times a second, with a one-pixel hop, read as a dance at notch size.
 struct ClaudeCrab: View {
     var dancing: Bool
+    /// Nil follows the surrounding foregroundStyle, like an SF Symbol does.
+    var color: Color? = ClaudeColors.coral
+    /// Fixed pixel size in points; nil fits whole points into the frame.
+    var pixelSize: CGFloat? = nil
 
     // "X" is a filled pixel. Eyes are gaps, so the black notch shows through.
     private static let frames: [[String]] = [
@@ -107,7 +111,8 @@ struct ClaudeCrab: View {
         Canvas { context, size in
             let rows = Self.frames[frame]
             let columns = rows[0].count
-            let cell = floor(min(size.width / CGFloat(columns), size.height / CGFloat(rows.count + 1)))
+            let cell = pixelSize
+                ?? floor(min(size.width / CGFloat(columns), size.height / CGFloat(rows.count + 1)))
             guard cell > 0 else { return }
 
             let width = cell * CGFloat(columns)
@@ -124,7 +129,7 @@ struct ClaudeCrab: View {
                         width: cell,
                         height: cell
                     )
-                    context.fill(Path(rect), with: .color(ClaudeColors.coral))
+                    context.fill(Path(rect), with: color.map { .color($0) } ?? .foreground)
                 }
             }
         }

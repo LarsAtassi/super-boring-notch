@@ -23,6 +23,7 @@ struct TabSelectionView: View {
     @Default(.boringShelf) var boringShelf
     @Default(.claudeIntegration) var claudeIntegration
     @Default(.showClaudeTab) var showClaudeTab
+    @ObservedObject private var claude = ClaudeCodeManager.shared
     @Namespace var animation
 
     /// Only the tabs whose feature is switched on.
@@ -37,10 +38,22 @@ struct TabSelectionView: View {
         return result
     }
 
+    /// The crab in the tab's white/grey like the other icons, dancing while
+    /// agents work. 1.5pt pixels stay crisp on Retina and match symbol size.
+    private var claudeTabIcon: some View {
+        ClaudeCrab(dancing: claude.activeAgentCount > 0, color: nil, pixelSize: 1.5)
+            .frame(width: 17, height: 15)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(tabs) { tab in
-                    TabButton(label: tab.label, icon: tab.icon, selected: coordinator.currentView == tab.view) {
+                    TabButton(
+                        label: tab.label,
+                        icon: tab.icon,
+                        selected: coordinator.currentView == tab.view,
+                        customIcon: tab.view == .claude ? AnyView(claudeTabIcon) : nil
+                    ) {
                         withAnimation(.smooth) {
                             coordinator.currentView = tab.view
                         }

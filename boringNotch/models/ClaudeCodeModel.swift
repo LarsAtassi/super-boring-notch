@@ -27,6 +27,74 @@ struct ClaudeHookEvent: Decodable {
 
     // PreToolUse / PostToolUse / PermissionRequest
     let toolName: String?
+    let toolInput: ClaudeToolInput?
+
+    // UserPromptSubmit
+    let prompt: String?
+}
+
+/// The few tool_input fields the notch reads, from the Agent tool's call.
+/// Every field is decoded on its own and dropped if its type is unexpected:
+/// tool_input differs per tool, and one odd field must not lose the event.
+struct ClaudeToolInput: Decodable {
+    let prompt: String?
+    let description: String?
+    let subagentType: String?
+    let model: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case prompt, description, subagentType, model
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        prompt = try? container.decode(String.self, forKey: .prompt)
+        description = try? container.decode(String.self, forKey: .description)
+        subagentType = try? container.decode(String.self, forKey: .subagentType)
+        model = try? container.decode(String.self, forKey: .model)
+    }
+}
+
+/// Who gave an agent its current task.
+enum ClaudeAsker: Equatable {
+    case user
+    case mainAgent
+    case subagent(type: String)
+}
+
+/// One agent working right now, as the "agents active" list shows it.
+struct ClaudeAgentInfo: Identifiable, Equatable {
+    let id: String
+    let sessionID: String
+    let projectName: String
+    /// "Main agent", or the subagent's type such as "Explore".
+    let name: String
+    let model: String?
+    /// The Agent tool's few-word description, when there is one.
+    let summary: String?
+    let task: String?
+    let askedBy: ClaudeAsker
+    let startedAt: Date
+}
+
+/// A subagent running in a session.
+struct ClaudeSubagent: Equatable {
+    let type: String
+    var summary: String?
+    var task: String?
+    var model: String?
+    var askedBy: ClaudeAsker
+    var startedAt = Date()
+}
+
+/// An Agent tool call seen in PreToolUse, waiting for its SubagentStart.
+/// The two events share no ID, so they are paired by subagent type, in order.
+struct ClaudePendingSpawn: Equatable {
+    let subagentType: String?
+    let summary: String?
+    let task: String?
+    let model: String?
+    let askedBy: ClaudeAsker
 }
 
 enum ClaudeSessionStatus: Equatable {
@@ -124,8 +192,15 @@ struct ClaudeSession: Identifiable, Equatable {
     var origin: ClaudeTerminalOrigin?
     /// This session's cost estimate from the status line, in USD.
     var costUSD: Double?
-    /// Subagents running right now, agent_id → agent_type.
-    var subagents: [String: String] = [:]
+    /// Subagents running right now, by agent_id.
+    var subagents: [String: ClaudeSubagent] = [:]
+    /// Agent tool calls whose subagent hasn't started yet.
+    var pendingSpawns: [ClaudePendingSpawn] = []
+    /// What the user last asked the main agent.
+    var currentPrompt: String?
+    var currentPromptAt: Date?
+    /// The session's model, from the status line (e.g. "Opus").
+    var model: String?
 
     /// The main agent while it works on a prompt, plus each running subagent.
     var activeAgentCount: Int {
