@@ -15,6 +15,7 @@ struct ClaudeSettings: View {
     @Default(.claudeInputSound) var claudeInputSound
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
+    @Default(.claudeSessionHistory) var claudeSessionHistory
     @ObservedObject private var claude = ClaudeCodeManager.shared
     @State private var copied = false
 
@@ -62,6 +63,10 @@ struct ClaudeSettings: View {
                         Toggle("Show it beside the music bars while music plays", isOn: $claudeBesideMusic)
                     }
                     Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
+                    Toggle("Session history: click a session to see the agents since its last prompt", isOn: $claudeSessionHistory)
+                        .onChange(of: claudeSessionHistory) { _, on in
+                            if !on { ClaudeCodeManager.shared.clearHistory() }
+                        }
                 } header: {
                     Text("Where to show it")
                 } footer: {

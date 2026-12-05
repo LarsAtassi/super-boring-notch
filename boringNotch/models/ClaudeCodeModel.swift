@@ -77,6 +77,20 @@ struct ClaudeAgentInfo: Identifiable, Equatable {
     let startedAt: Date
 }
 
+/// One agent in a session's history for the current turn: the main agent
+/// answering the last prompt, or a subagent started since. Stays listed
+/// after it finishes, until the next prompt starts a new turn.
+struct ClaudeAgentRecord: Identifiable, Equatable {
+    let id: String // agent_id, or "main" for the main agent
+    let name: String
+    var model: String?
+    let summary: String?
+    let task: String?
+    let askedBy: ClaudeAsker
+    let startedAt: Date
+    var endedAt: Date?
+}
+
 /// A subagent running in a session.
 struct ClaudeSubagent: Equatable {
     let type: String
@@ -201,6 +215,17 @@ struct ClaudeSession: Identifiable, Equatable {
     var currentPromptAt: Date?
     /// The session's model, from the status line (e.g. "Opus").
     var model: String?
+    /// Agents since the last prompt, oldest first. Empty while history is off.
+    var turnHistory: [ClaudeAgentRecord] = []
+
+    var statusText: String {
+        switch status {
+        case .working: return "Working"
+        case .waitingForInput: return "Needs input"
+        case .idle: return "Idle"
+        case .error: return "Error"
+        }
+    }
 
     /// The main agent while it works on a prompt, plus each running subagent.
     var activeAgentCount: Int {

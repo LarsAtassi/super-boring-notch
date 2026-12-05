@@ -23,6 +23,9 @@ extension Defaults.Keys {
     static let claudeInputSound = Key<Bool>("claudeInputSound", default: true)
     /// Show the dancing crab in the closed notch while Claude works.
     static let claudeLiveActivity = Key<Bool>("claudeLiveActivity", default: true)
+    /// Keep a per-session history of the agents since the last prompt, and
+    /// make sessions clickable to show it.
+    static let claudeSessionHistory = Key<Bool>("claudeSessionHistory", default: true)
     /// While music plays, show the crab beside the music bars (off: music only).
     static let claudeBesideMusic = Key<Bool>("claudeBesideMusic", default: true)
 }
@@ -192,6 +195,16 @@ final class ClaudeCodeManager: ObservableObject {
                 session.status = .working
                 session.currentPrompt = event.prompt.map(Self.clipped)
                 session.currentPromptAt = Date()
+                // A new prompt starts a new turn: the history begins again.
+                session.turnHistory = Self.historyEnabled ? [ClaudeAgentRecord(
+                    id: "main",
+                    name: "Main agent",
+                    model: session.model,
+                    summary: nil,
+                    task: session.currentPrompt,
+                    askedBy: .user,
+                    startedAt: Date()
+                )] : []
             }
 
         case "Stop":
@@ -200,6 +213,7 @@ final class ClaudeCodeManager: ObservableObject {
             update(event) { session in
                 session.status = .idle
                 session.pendingSpawns.removeAll() // calls that never started
+                Self.finishRecord("main", in: &session)
             }
 
         case "SubagentStart":
@@ -207,18 +221,33 @@ final class ClaudeCodeManager: ObservableObject {
             let type = event.agentType ?? "agent"
             update(event) { session in
                 let spawn = Self.takeSpawn(for: type, from: &session.pendingSpawns)
-                session.subagents[agentId] = ClaudeSubagent(
+                let subagent = ClaudeSubagent(
                     type: type,
                     summary: spawn?.summary,
                     task: spawn?.task,
                     model: spawn?.model,
                     askedBy: spawn?.askedBy ?? .mainAgent
                 )
+                session.subagents[agentId] = subagent
+                if Self.historyEnabled, session.turnHistory.count < Self.historyLimit {
+                    session.turnHistory.append(ClaudeAgentRecord(
+                        id: agentId,
+                        name: subagent.type,
+                        model: subagent.model,
+                        summary: subagent.summary,
+                        task: subagent.task,
+                        askedBy: subagent.askedBy,
+                        startedAt: subagent.startedAt
+                    ))
+                }
             }
 
         case "SubagentStop":
             guard let agentId = event.agentId else { return update(event) { _ in } }
-            update(event) { _ = $0.subagents.removeValue(forKey: agentId) }
+            update(event) { session in
+                session.subagents.removeValue(forKey: agentId)
+                Self.finishRecord(agentId, in: &session)
+            }
 
         case "Notification":
             // Late, but the only signal for some waits (e.g. MCP elicitation).
@@ -268,6 +297,24 @@ final class ClaudeCodeManager: ObservableObject {
             // A session that began before the app launched never sent
             // SessionStart. Create it from whatever event arrives first.
             update(event) { _ in }
+        }
+    }
+
+    private static var historyEnabled: Bool { Defaults[.claudeSessionHistory] }
+
+    /// Called when history is switched off: nothing recorded should linger.
+    func clearHistory() {
+        for id in sessions.keys where sessions[id]?.turnHistory.isEmpty == false {
+            sessions[id]?.turnHistory.removeAll()
+        }
+    }
+
+    /// Plenty for one turn; keeps a runaway agent loop from growing forever.
+    private static let historyLimit = 100
+
+    private static func finishRecord(_ id: String, in session: inout ClaudeSession) {
+        if let index = session.turnHistory.lastIndex(where: { $0.id == id && $0.endedAt == nil }) {
+            session.turnHistory[index].endedAt = Date()
         }
     }
 
@@ -364,6 +411,11 @@ final class ClaudeCodeManager: ObservableObject {
             }
             if let model = payload.model?.displayName, sessions[id]?.model != model {
                 sessions[id]?.model = model
+            }
+            // The main agent's record may predate the first status line.
+            if let model = payload.model?.displayName,
+               let index = sessions[id]?.turnHistory.firstIndex(where: { $0.id == "main" && $0.model == nil }) {
+                sessions[id]?.turnHistory[index].model = model
             }
         }
 
