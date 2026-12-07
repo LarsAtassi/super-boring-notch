@@ -33,6 +33,9 @@ class BoringViewModel: NSObject, ObservableObject {
     /// Same idea as the calendar: scrolling the Claude agent list must not
     /// count as the swipe-up that closes the notch.
     @Published var isHoveringClaudeAgents: Bool = false
+    /// The pointer is over another panel's scrolling list (the clipboard
+    /// history): same reason.
+    @Published var isHoveringScrollablePanel: Bool = false
     @Published var isBatteryPopoverActive: Bool = false
 
     @Published var screenUUID: String?

@@ -28,6 +28,13 @@ extension Defaults.Keys {
     static let claudeSessionHistory = Key<Bool>("claudeSessionHistory", default: true)
     /// While music plays, show the crab beside the music bars (off: music only).
     static let claudeBesideMusic = Key<Bool>("claudeBesideMusic", default: true)
+    /// Fill the closed notch's left side, opposite the crab, with a ring of
+    /// the 5-hour plan limit (or the spend, under API billing).
+    static let claudeUsageRing = Key<Bool>("claudeUsageRing", default: true)
+    /// Draw a check mark in the closed notch when a longer turn finishes.
+    static let claudeDoneCue = Key<Bool>("claudeDoneCue", default: true)
+    /// Play a short sound when a longer turn finishes.
+    static let claudeDoneSound = Key<Bool>("claudeDoneSound", default: true)
 }
 
 final class ClaudeCodeManager: ObservableObject {
@@ -37,6 +44,19 @@ final class ClaudeCodeManager: ObservableObject {
     @Published private(set) var isListening = false
     /// Plan limits from the status line. Nil until the first one arrives.
     @Published private(set) var usage: ClaudeUsage?
+    /// When a status line last confirmed those limits. Nil when there are none.
+    @Published private(set) var usageUpdatedAt: Date?
+
+    /// True for a few seconds after a longer turn finished: the closed notch
+    /// shows a check mark where the crab was.
+    @Published private(set) var showsDoneCue = false
+    private var doneCueTask: Task<Void, Never>?
+
+    /// Turns shorter than this end without a cue. A quick answer you are
+    /// still looking at needs no announcement; the cue is for work you
+    /// walked away from.
+    private static let doneCueMinimumTurn: TimeInterval = 15
+    private static let doneCueDuration: Duration = .seconds(5)
 
     private var settingObserver: AnyCancellable?
 
@@ -87,6 +107,7 @@ final class ClaudeCodeManager: ObservableObject {
     // Lifecycle
     func start() {
         guard listener == nil else { return }
+        restoreUsage()
 
         let parameters = NWParameters.tcp
         parameters.acceptLocalOnly = true  // never reachable from the network
@@ -123,6 +144,8 @@ final class ClaudeCodeManager: ObservableObject {
         isListening = false
         // No more events will arrive, so anything still listed would be stale.
         sessions.removeAll()
+        doneCueTask?.cancel()
+        showsDoneCue = false
     }
 
     /// Starts or stops the listener to match the setting.
@@ -142,6 +165,17 @@ final class ClaudeCodeManager: ObservableObject {
     /// Plan limits from before switching to API billing would be stale.
     func clearUsage() {
         usage = nil
+        usageUpdatedAt = nil
+        Defaults[.claudeStoredUsage] = nil
+    }
+
+    /// Shows the limits from the last launch until a status line reports
+    /// fresh ones. Each window still empties itself at its own reset time.
+    private func restoreUsage() {
+        guard usage == nil, !ClaudeAPIMode.shared.isBillingAPI,
+              let stored = Defaults[.claudeStoredUsage] else { return }
+        usage = stored.usage
+        usageUpdatedAt = stored.updatedAt
     }
 
     /// Follows the setting from now on. Called once at launch. Because it
@@ -228,6 +262,13 @@ final class ClaudeCodeManager: ObservableObject {
         case "Stop":
             // The main agent finished its turn. Subagents are left alone:
             // background ones can outlive the turn and report their own stop.
+            let turnStartedAt: Date? = {
+                guard let session = sessions[event.sessionId], session.status != .idle else { return nil }
+                return session.currentPromptAt
+            }()
+            if let turnStartedAt, Date().timeIntervalSince(turnStartedAt) >= Self.doneCueMinimumTurn {
+                signalDone()
+            }
             update(event) { session in
                 session.status = .idle
                 session.pendingSpawns.removeAll() // calls that never started
@@ -418,6 +459,22 @@ final class ClaudeCodeManager: ObservableObject {
         NSSound(named: "Glass")?.play()
     }
 
+    /// A longer turn just ended: a quiet sound, and a check mark for a moment.
+    private func signalDone() {
+        // Quieter and shorter than the bell on purpose: the bell asks for
+        // something, this only reports.
+        if Defaults[.claudeDoneSound] { NSSound(named: "Tink")?.play() }
+        guard Defaults[.claudeDoneCue] else { return }
+
+        showsDoneCue = true
+        doneCueTask?.cancel()
+        doneCueTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.doneCueDuration)
+            guard !Task.isCancelled else { return }
+            self?.showsDoneCue = false
+        }
+    }
+
     // Usage
 
     private func applyUsage(_ payload: ClaudeStatusLinePayload) {
@@ -441,7 +498,7 @@ final class ClaudeCodeManager: ObservableObject {
         // the switch still report them, so ignore them rather than let them
         // bring the limits view back.
         if ClaudeAPIMode.shared.isBillingAPI {
-            if usage != nil { usage = nil }
+            if usage != nil { clearUsage() }
             return
         }
 
@@ -455,7 +512,17 @@ final class ClaudeCodeManager: ObservableObject {
         if let window = ClaudeLimitWindow(limits.sevenDay) { next.sevenDay = window }
 
         // The status line re-runs every few seconds; only redraw on a change.
-        if next != usage { usage = next }
+        let changed = next != usage
+        if changed { usage = next }
+
+        // The time only feeds an "as of" caption, so it moves at most once a
+        // minute: any more often would redraw the panel and rewrite the
+        // stored copy every few seconds for nothing.
+        let now = Date()
+        if changed || usageUpdatedAt.map({ now.timeIntervalSince($0) >= 60 }) ?? true {
+            usageUpdatedAt = now
+            Defaults[.claudeStoredUsage] = ClaudeStoredUsage(usage: next, updatedAt: now)
+        }
     }
 
     /// e.g. "Opus · 5h 23% · 7d 41%". Uses the stored usage rather than this
@@ -472,7 +539,7 @@ final class ClaudeCodeManager: ObservableObject {
         if usage == nil, let cost, cost > 0 {
             parts.append(Self.formatCost(cost))
         }
-        if let window = usage?.fiveHour {
+        if let window = usage?.shownFiveHour(at: now) {
             parts.append("5h \(Int(window.percentage(at: now).rounded()))%")
         }
         if let window = usage?.sevenDay {

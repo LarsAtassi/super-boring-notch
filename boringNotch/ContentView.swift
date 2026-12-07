@@ -21,12 +21,11 @@ struct ContentView: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject var musicManager = MusicManager.shared
     @ObservedObject var claude = ClaudeCodeManager.shared
+    @ObservedObject var timer = TimerManager.shared
     @Default(.claudeIntegration) var claudeIntegration
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
-    @ObservedObject var brightnessManager = BrightnessManager.shared
-    @ObservedObject var volumeManager = VolumeManager.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -71,10 +70,11 @@ struct ContentView: View {
         return 1 + Defaults[.hoverBloatAmount]
     }
 
-    /// Claude is working or waiting on the user, and its indicator is on.
+    /// Claude is working, waiting on the user, or has just finished, and its
+    /// indicator is on.
     private var claudeActivityWanted: Bool {
         claudeIntegration && claudeLiveActivity
-            && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0)
+            && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0 || claude.showsDoneCue)
     }
 
     /// The crab (or bell) beside the music bars, never over the album art.
@@ -87,29 +87,55 @@ struct ContentView: View {
         showsClaudeBesideMusic ? max(0, vm.effectiveClosedNotchHeight - 12) + 4 : 0
     }
 
-    /// Mirrors the condition of the music branch in the closed-notch layout,
-    /// including the InlineHUD branch that takes precedence over it.
+    /// Mirrors the condition of the music branch in the closed-notch layout.
     private var showsMusicLiveActivity: Bool {
-        let inlineHUDShowing = coordinator.sneakPeek.show && Defaults[.inlineHUD]
-            && coordinator.sneakPeek.type != .music && coordinator.sneakPeek.type != .battery
-        return !inlineHUDShowing
-            && (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
+        (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
     }
 
-    /// Only the right side grows for the crab. The notch is laid out centred,
-    /// so shifting it right by half the extra keeps the left edge where it was
-    /// and the black middle over the real notch.
-    private var closedNotchShiftX: CGFloat {
-        showsMusicLiveActivity ? claudeBesideMusicWidth / 2 : 0
+    /// A timer is running, paused, or has just run out.
+    private var timerActivityWanted: Bool { timer.isActive }
+
+    /// Extra width the music activity's right side gets for the countdown.
+    private var timerBesideMusicWidth: CGFloat {
+        timerActivityWanted ? timer.closedTextWidth + 4 : 0
     }
 
-    /// Claude on its own, when no music activity is showing.
-    private var showsClaudeLiveActivity: Bool {
-        claudeActivityWanted
+    /// Everything that rides along on the right of the music bars.
+    private var besideMusicExtraWidth: CGFloat {
+        claudeBesideMusicWidth + timerBesideMusicWidth
+    }
+
+    /// Claude and/or the timer on their own, when no music activity is showing.
+    private var showsSideActivity: Bool {
+        (claudeActivityWanted || timerActivityWanted)
             && vm.notchState == .closed && !vm.hideOnClosed
             && !coordinator.expandingView.show
+    }
+
+    /// Widths of the two sides of that activity. A countdown needs more room
+    /// than a ring or the crab, so the sides can differ.
+    private var sideActivityWidths: (left: CGFloat, right: CGFloat) {
+        let side = max(0, vm.effectiveClosedNotchHeight - 12)
+        let text = timer.closedTextWidth
+        switch (timerActivityWanted, claudeActivityWanted) {
+        case (true, true): return (text, side)   // countdown | crab
+        case (true, false): return (side, text)  // ring | countdown
+        default: return (side, side)             // usage ring | crab
+        }
+    }
+
+    /// The notch is laid out centred, so when one side is wider than the
+    /// other it is shifted by half the difference. That keeps the black
+    /// middle over the real notch.
+    private var closedNotchShiftX: CGFloat {
+        if showsMusicLiveActivity { return besideMusicExtraWidth / 2 }
+        if showsSideActivity {
+            let widths = sideActivityWidths
+            return (widths.right - widths.left) / 2
+        }
+        return 0
     }
 
     private var computedChinWidth: CGFloat {
@@ -123,9 +149,10 @@ struct ContentView: View {
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
         {
-            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20) + claudeBesideMusicWidth
-        } else if showsClaudeLiveActivity {
-            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
+            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20) + besideMusicExtraWidth
+        } else if showsSideActivity {
+            let widths = sideActivityWidths
+            chinWidth += widths.left + widths.right + 20
         } else if !coordinator.expandingView.show && vm.notchState == .closed
             && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace]
             && !vm.hideOnClosed
@@ -359,17 +386,33 @@ struct ContentView: View {
                             .frame(width: 76, alignment: .trailing)
                         }
                         .frame(height: vm.effectiveClosedNotchHeight, alignment: .center)
-                      } else if coordinator.sneakPeek.show && Defaults[.inlineHUD] && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && vm.notchState == .closed {
-                          InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
-                              .transition(.opacity)
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
-                      } else if showsClaudeLiveActivity {
-                          ClaudeLiveActivity(
+                      } else if showsSideActivity {
+                          let widths = sideActivityWidths
+                          let side = max(0, vm.effectiveClosedNotchHeight - 12)
+                          ClosedSideActivity(
                               height: vm.effectiveClosedNotchHeight,
-                              middleWidth: vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
-                          )
+                              middleWidth: vm.closedNotchSize.width + -cornerRadiusInsets.closed.top,
+                              leftWidth: widths.left,
+                              rightWidth: widths.right
+                          ) {
+                              if timerActivityWanted && claudeActivityWanted {
+                                  TimerClosedText()
+                              } else if timerActivityWanted {
+                                  TimerClosedRing()
+                                      .frame(width: side, height: side)
+                              } else {
+                                  ClaudeUsageIndicator(size: side)
+                              }
+                          } right: {
+                              if claudeActivityWanted {
+                                  ClaudeSideIndicator(size: side)
+                              } else {
+                                  TimerClosedText()
+                              }
+                          }
                           .transition(.opacity)
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
@@ -382,28 +425,8 @@ struct ContentView: View {
                        }
 
                       if coordinator.sneakPeek.show {
-                          if (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && !Defaults[.inlineHUD] && vm.notchState == .closed {
-                              SystemEventIndicatorModifier(
-                                  eventType: $coordinator.sneakPeek.type,
-                                  value: $coordinator.sneakPeek.value,
-                                  icon: $coordinator.sneakPeek.icon,
-                                  sendEventBack: { newVal in
-                                      switch coordinator.sneakPeek.type {
-                                      case .volume:
-                                          VolumeManager.shared.setAbsolute(Float32(newVal))
-                                      case .brightness:
-                                          BrightnessManager.shared.setAbsolute(value: Float32(newVal))
-                                      default:
-                                          break
-                                      }
-                                  }
-                              )
-                              .padding(.bottom, 10)
-                              .padding(.leading, 4)
-                              .padding(.trailing, 8)
-                          }
                           // Old sneak peek music
-                          else if coordinator.sneakPeek.type == .music {
+                          if coordinator.sneakPeek.type == .music {
                               if vm.notchState == .closed && !vm.hideOnClosed && Defaults[.sneakPeekStyles] == .standard {
                                   HStack(alignment: .center) {
                                       Image(systemName: "music.note")
@@ -418,7 +441,7 @@ struct ContentView: View {
                       }
                   }
               }
-              .conditionalModifier((coordinator.sneakPeek.show && (coordinator.sneakPeek.type == .music) && vm.notchState == .closed && !vm.hideOnClosed && Defaults[.sneakPeekStyles] == .standard) || (coordinator.sneakPeek.show && (coordinator.sneakPeek.type != .music) && (vm.notchState == .closed))) { view in
+              .conditionalModifier(coordinator.sneakPeek.show && (coordinator.sneakPeek.type == .music) && vm.notchState == .closed && !vm.hideOnClosed && Defaults[.sneakPeekStyles] == .standard) { view in
                   view
                       .fixedSize()
               }
@@ -432,6 +455,8 @@ struct ContentView: View {
                         ShelfView()
                     case .claude:
                         ClaudePanelView()
+                    case .clipboard:
+                        ClipboardTabView()
                     }
                 }
                 .transition(
@@ -549,13 +574,17 @@ struct ContentView: View {
                 if showsClaudeBesideMusic {
                     ClaudeSideIndicator(size: max(0, vm.effectiveClosedNotchHeight - 12))
                 }
+                if timerActivityWanted {
+                    TimerClosedText()
+                        .frame(width: timer.closedTextWidth)
+                }
             }
             .frame(
                 width: max(
                     0,
                     vm.effectiveClosedNotchHeight - 12
                         + gestureProgress / 2
-                ) + claudeBesideMusicWidth,
+                ) + besideMusicExtraWidth,
                 height: max(
                     0,
                     vm.effectiveClosedNotchHeight - 12
@@ -666,7 +695,7 @@ struct ContentView: View {
     }
 
     private func handleUpGesture(translation: CGFloat, phase: NSEvent.Phase) {
-        guard vm.notchState == .open && !vm.isHoveringCalendar && !vm.isHoveringClaudeAgents else { return }
+        guard vm.notchState == .open && !vm.isHoveringCalendar && !vm.isHoveringClaudeAgents && !vm.isHoveringScrollablePanel else { return }
 
         withAnimation(animationSpring) {
             gestureProgress = (translation / Defaults[.gestureSensitivity]) * -20

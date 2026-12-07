@@ -81,6 +81,10 @@ sandbox off to reach DisplayServices and IOKit. Its Info.plist declares
 `ServiceType = Application`, so macOS scopes it to the containing app rather
 than exposing it system-wide. No network, no file writes, no exec.
 
+The helper served only the volume/brightness HUD. This fork has since
+removed that feature, and the helper and the AsyncXPCConnection package with
+it.
+
 ### Dependencies
 
 All twelve SPM pins are well-known projects — sindresorhus (Defaults,

@@ -31,6 +31,12 @@ enum AppInfo {
     static let upstreamURL = "https://github.com/TheBoredTeam/boring.notch"
     static let repositoryURL = "https://github.com/LarsAtassi/super-boring-notch"
     static let adapterURL = "https://github.com/ungive/mediaremote-adapter"
+
+    /// The people behind this fork, for Settings → About.
+    static let people: [(name: String, role: String, url: String)] = [
+        ("Lars Atassi", "Started and maintains this fork", "https://github.com/LarsAtassi"),
+        ("Luzian Aufdenblatten", "Claude Code integration", "https://github.com/L-R-A"),
+    ]
 }
 let spacing: CGFloat = 16
 
@@ -65,15 +71,6 @@ enum SneakPeekStyle: String, CaseIterable, Identifiable, Defaults.Serializable {
     case standard = "Default"
     case inline = "Inline"
     
-    var id: String { self.rawValue }
-}
-
-// Action to perform when Option (⌥) is held while pressing media keys
-enum OptionKeyAction: String, CaseIterable, Identifiable, Defaults.Serializable {
-    case openSettings = "Open System Settings"
-    case showHUD = "Show HUD"
-    case none = "No Action"
-
     var id: String { self.rawValue }
 }
 
@@ -167,18 +164,6 @@ extension Defaults.Keys {
     static let enableSafariDownloads = Key<Bool>("enableSafariDownloads", default: true)
     static let selectedDownloadIndicatorStyle = Key<DownloadIndicatorStyle>("selectedDownloadIndicatorStyle", default: DownloadIndicatorStyle.progress)
     static let selectedDownloadIconStyle = Key<DownloadIconStyle>("selectedDownloadIconStyle", default: DownloadIconStyle.onlyAppIcon)
-    
-    // MARK: HUD
-    static let hudReplacement = Key<Bool>("hudReplacement", default: false)
-    static let inlineHUD = Key<Bool>("inlineHUD", default: false)
-    static let enableGradient = Key<Bool>("enableGradient", default: false)
-    static let systemEventIndicatorShadow = Key<Bool>("systemEventIndicatorShadow", default: false)
-    static let systemEventIndicatorUseAccent = Key<Bool>("systemEventIndicatorUseAccent", default: false)
-    static let showOpenNotchHUD = Key<Bool>("showOpenNotchHUD", default: true)
-    static let showOpenNotchHUDPercentage = Key<Bool>("showOpenNotchHUDPercentage", default: true)
-    static let showClosedNotchHUDPercentage = Key<Bool>("showClosedNotchHUDPercentage", default: false)
-    // Option key modifier behaviour for media keys
-    static let optionKeyAction = Key<OptionKeyAction>("optionKeyAction", default: OptionKeyAction.openSettings)
     
     // MARK: Shelf
     static let boringShelf = Key<Bool>("boringShelf", default: true)

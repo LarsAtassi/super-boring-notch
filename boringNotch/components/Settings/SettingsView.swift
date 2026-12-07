@@ -57,12 +57,15 @@ struct SettingsView: View {
                     NavigationLink(value: "Claude") {
                         Label("Claude", systemImage: "terminal")
                     }
+                    NavigationLink(value: "Timer") {
+                        Label("Timer", systemImage: "timer")
+                    }
+                    NavigationLink(value: "Clipboard") {
+                        Label("Clipboard", systemImage: "clipboard")
+                    }
                 }
 
                 Section("System") {
-                    NavigationLink(value: "HUD") {
-                        Label("HUD", systemImage: "dial.medium")
-                    }
                     NavigationLink(value: "Battery") {
                         Label("Battery", systemImage: "battery.100")
                     }
@@ -97,8 +100,6 @@ struct SettingsView: View {
                     Media()
                 case "Calendar":
                     CalendarSettings()
-                case "HUD":
-                    HUD()
                 case "Battery":
                     Charge()
                 case "Shelf":
@@ -109,6 +110,10 @@ struct SettingsView: View {
                     AppleShortcutsSettings()
                 case "Claude":
                     ClaudeSettings()
+                case "Timer":
+                    TimerSettings()
+                case "Clipboard":
+                    ClipboardSettings()
                 case "Extensions":
                     GeneralSettings()
                 case "Advanced":
@@ -389,11 +394,6 @@ struct Charge: View {
                 Text("Battery Information")
             }
         }
-        .onAppear {
-            Task { @MainActor in
-                await XPCHelperClient.shared.isAccessibilityAuthorized()
-            }
-        }
         .accentColor(.effectiveAccent)
         .navigationTitle("Battery")
     }
@@ -478,135 +478,6 @@ struct Charge: View {
 //        .navigationTitle("Downloads")
 //    }
 //}
-
-struct HUD: View {
-    @EnvironmentObject var vm: BoringViewModel
-    @Default(.inlineHUD) var inlineHUD
-    @Default(.enableGradient) var enableGradient
-    @Default(.optionKeyAction) var optionKeyAction
-    @Default(.hudReplacement) var hudReplacement
-    @ObservedObject var coordinator = BoringViewCoordinator.shared
-    @State private var accessibilityAuthorized = false
-    
-    var body: some View {
-        Form {
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Replace system HUD")
-                            .font(.headline)
-                        Text("Replaces the standard macOS volume, display brightness, and keyboard brightness HUDs with a custom design.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 40)
-                    Defaults.Toggle("", key: .hudReplacement)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.large)
-                    .disabled(!accessibilityAuthorized)
-                }
-                
-                if !accessibilityAuthorized {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Accessibility access is required to replace the system HUD.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                        HStack(spacing: 12) {
-                            Button("Request Accessibility") {
-                                XPCHelperClient.shared.requestAccessibilityAuthorization()
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-            }
-            
-            Section {
-                Picker("Option key behaviour", selection: $optionKeyAction) {
-                    ForEach(OptionKeyAction.allCases) { opt in
-                        Text(opt.rawValue).tag(opt)
-                    }
-                }
-                
-                Picker("Progress bar style", selection: $enableGradient) {
-                    Text("Hierarchical")
-                        .tag(false)
-                    Text("Gradient")
-                        .tag(true)
-                }
-                Defaults.Toggle(key: .systemEventIndicatorShadow) {
-                    Text("Enable glowing effect")
-                }
-                Defaults.Toggle(key: .systemEventIndicatorUseAccent) {
-                    Text("Tint progress bar with accent color")
-                }
-            } header: {
-                Text("General")
-            }
-            .disabled(!hudReplacement)
-            
-            Section {
-                Defaults.Toggle(key: .showOpenNotchHUD) {
-                    Text("Show HUD in open notch")
-                }
-                Defaults.Toggle(key: .showOpenNotchHUDPercentage) {
-                    Text("Show percentage")
-                }
-                .disabled(!Defaults[.showOpenNotchHUD])
-            } header: {
-                HStack {
-                    Text("Open Notch")
-                    customBadge(text: "Beta")
-                }
-            }
-            .disabled(!hudReplacement)
-            
-            Section {
-                Picker("HUD style", selection: $inlineHUD) {
-                    Text("Default")
-                        .tag(false)
-                    Text("Inline")
-                        .tag(true)
-                }
-                .onChange(of: Defaults[.inlineHUD]) {
-                    if Defaults[.inlineHUD] {
-                        withAnimation {
-                            Defaults[.systemEventIndicatorShadow] = false
-                            Defaults[.enableGradient] = false
-                        }
-                    }
-                }
-                
-                Defaults.Toggle(key: .showClosedNotchHUDPercentage) {
-                    Text("Show percentage")
-                }
-            } header: {
-                Text("Closed Notch")
-            }
-            .disabled(!Defaults[.hudReplacement])
-        }
-        .accentColor(.effectiveAccent)
-        .navigationTitle("HUDs")
-        .task {
-            accessibilityAuthorized = await XPCHelperClient.shared.isAccessibilityAuthorized()
-        }
-        .onAppear {
-            XPCHelperClient.shared.startMonitoringAccessibilityAuthorization()
-        }
-        .onDisappear {
-            XPCHelperClient.shared.stopMonitoringAccessibilityAuthorization()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .accessibilityAuthorizationChanged)) { notification in
-            if let granted = notification.userInfo?["granted"] as? Bool {
-                accessibilityAuthorized = granted
-            }
-        }
-    }
-}
 
 struct Media: View {
     @Default(.waitInterval) var waitInterval
@@ -866,7 +737,7 @@ struct About: View {
                             .font(.system(size: 20, weight: .semibold))
                         Text("Version \(AppInfo.version) (\(AppInfo.build))")
                             .foregroundStyle(.secondary)
-                        Text("A personal build — not distributed.")
+                        Text("A personal fork of \(AppInfo.upstreamName), provided as-is.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -876,11 +747,19 @@ struct About: View {
             }
 
             Section {
-                Text("Turns the MacBook notch into a media controller, calendar peek, file shelf, shortcut launcher and HUD replacement.")
+                Text("Turns the MacBook notch into a media controller, calendar peek, file shelf, shortcut launcher, timer and Claude Code monitor.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
                 Text("What this is")
+            }
+
+            Section {
+                ForEach(AppInfo.people, id: \.name) { person in
+                    linkRow(title: person.name, subtitle: person.role, url: person.url)
+                }
+            } header: {
+                Text("Made by")
             }
 
             Section {
@@ -1669,10 +1548,6 @@ func warningBadge(_ text: String, _ description: String) -> some View {
             Spacer()
         }
     }
-}
-
-#Preview {
-    HUD()
 }
 
 /// Live preview of the chosen live-activity animation, on the notch's black

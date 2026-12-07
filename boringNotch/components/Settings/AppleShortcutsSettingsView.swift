@@ -34,6 +34,7 @@ struct AppleShortcutsSettings: View {
     private func swatch(_ item: ShortcutItem) -> ShortcutItem {
         var copy = item
         copy.showsLabel = false
+        copy.showsResult = false
         return copy
     }
 
@@ -111,7 +112,11 @@ struct AppleShortcutsSettings: View {
 
                             HStack(spacing: 2) {
                                 rowButton("play.fill", help: "Run now") {
-                                    ShortcutsRunner.run(item)
+                                    if item.showsResult {
+                                        ShortcutResultStore.shared.refresh(item)
+                                    } else {
+                                        ShortcutsRunner.run(item)
+                                    }
                                 }
                                 rowButton("pencil", help: "Edit") {
                                     editing = item
@@ -168,10 +173,7 @@ struct AppleShortcutsSettings: View {
         .task {
             guard !didAttemptDiscovery else { return }
             didAttemptDiscovery = true
-            let found = await Task.detached(priority: .utility) {
-                ShortcutsRunner.installedShortcuts()
-            }.value
-            discovered = found
+            discovered = await ShortcutsRunner.installedShortcuts()
         }
     }
 }
@@ -206,6 +208,7 @@ private struct ShortcutEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     nameSection
+                    resultSection
                     styleSection
                     colorSection
                     symbolSection
@@ -231,8 +234,16 @@ private struct ShortcutEditor: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            ShortcutTile(item: item, height: 62, isInteractive: false)
-                .frame(width: 78)
+            ShortcutTile(
+                item: item,
+                height: 62,
+                // A stand-in value, so the preview shows where the result goes.
+                result: item.showsResult
+                    ? ShortcutResult(text: "Result", updatedAt: Date(), failed: false)
+                    : nil,
+                isInteractive: false
+            )
+            .frame(width: 78)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -255,6 +266,11 @@ private struct ShortcutEditor: View {
             if !suggestions.isEmpty {
                 Picker("Installed", selection: $item.name) {
                     Text("—").tag("")
+                    // A name typed by hand that matches nothing installed still
+                    // needs a row, or the picker has no valid selection.
+                    if !item.name.isEmpty, !suggestions.contains(item.name) {
+                        Text(item.name).tag(item.name)
+                    }
                     ForEach(suggestions, id: \.self) { Text($0).tag($0) }
                 }
             }
@@ -266,6 +282,37 @@ private struct ShortcutEditor: View {
                  : "Pick an installed shortcut, or type a name.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: Result
+
+    private var resultSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Result")
+            Toggle("Show what the shortcut returns on the tile", isOn: $item.showsResult)
+            if item.showsResult {
+                Picker("Refresh", selection: $item.refreshMinutes) {
+                    ForEach(ShortcutItem.refreshChoices, id: \.self) { minutes in
+                        Text(Self.refreshTitle(minutes)).tag(minutes)
+                    }
+                }
+                Text(item.refreshMinutes > 0
+                     ? "The shortcut then runs on its own in the background, also while the notch is closed. Use one that only looks something up. One that opens windows or changes things would do that every time."
+                     : "The tile shows the first line of the shortcut's output after you click it. End the shortcut with a text or number, for example with “Stop and Output”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private static func refreshTitle(_ minutes: Int) -> String {
+        switch minutes {
+        case 0: return "Only when clicked"
+        case 1: return "Every minute"
+        case 60: return "Every hour"
+        default: return "Every \(minutes) minutes"
         }
     }
 

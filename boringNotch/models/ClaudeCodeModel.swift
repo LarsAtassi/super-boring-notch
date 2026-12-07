@@ -3,6 +3,7 @@
 //
 // Created by L-R-A
 
+import Defaults
 import Foundation
 
 /// One hook event as Claude Code sends it. (decoded using .convertFromSnakeCase)
@@ -147,7 +148,7 @@ struct ClaudeStatusLinePayload: Decodable {
 }
 
 /// One plan limit window (the 5-hour "current session" or the weekly one).
-struct ClaudeLimitWindow: Equatable {
+struct ClaudeLimitWindow: Equatable, Codable {
     var usedPercentage: Double // 0–100
     var resetsAt: Date?
 
@@ -163,11 +164,59 @@ struct ClaudeLimitWindow: Equatable {
         if let resetsAt, resetsAt <= now { return 0 }
         return min(max(usedPercentage, 0), 100)
     }
+
+    /// False once the reset time has passed. Claude Code stops reporting a
+    /// window at that point, until the next one starts.
+    func isRunning(at now: Date) -> Bool {
+        resetsAt.map { $0 > now } ?? true
+    }
 }
 
-struct ClaudeUsage: Equatable {
+struct ClaudeUsage: Equatable, Codable {
     var fiveHour: ClaudeLimitWindow?
     var sevenDay: ClaudeLimitWindow?
+
+    /// An ended 5-hour window is still shown, as reset, for this long. After
+    /// that it is taken to be gone for good.
+    private static let endedFiveHourLinger: TimeInterval = 24 * 3600
+
+    /// The 5-hour window, if this account has one worth showing.
+    ///
+    /// Not every plan has a 5-hour limit, and nothing in the status line says
+    /// which plan it is; a plan without one simply never reports the window.
+    /// So a window that was never reported is not shown at all, rather than
+    /// as an empty bar. One that ended and was not followed by another within
+    /// a day is treated the same way: that is what changing to such a plan
+    /// looks like from here.
+    func shownFiveHour(at now: Date) -> ClaudeLimitWindow? {
+        guard let fiveHour else { return nil }
+        if let end = fiveHour.resetsAt, now.timeIntervalSince(end) > Self.endedFiveHourLinger {
+            return nil
+        }
+        return fiveHour
+    }
+
+    /// The one window a small indicator should show: the 5-hour window while
+    /// one is running, because that is the limit you hit first, otherwise the
+    /// weekly one. Between 5-hour windows there is nothing to show for it, and
+    /// the weekly figure is still worth a glance.
+    func compactWindow(at now: Date) -> (window: ClaudeLimitWindow, isWeekly: Bool)? {
+        if let fiveHour, fiveHour.isRunning(at: now) { return (fiveHour, false) }
+        if let sevenDay { return (sevenDay, true) }
+        return fiveHour.map { ($0, false) }
+    }
+}
+
+/// The last limits a status line reported, kept across launches. Plan limits
+/// only arrive from a Claude Code session in a terminal, so without this the
+/// panel would be empty after every restart until one replies again.
+struct ClaudeStoredUsage: Codable, Defaults.Serializable {
+    var usage: ClaudeUsage
+    var updatedAt: Date
+}
+
+extension Defaults.Keys {
+    static let claudeStoredUsage = Key<ClaudeStoredUsage?>("claudeStoredUsage")
 }
 
 /// Which terminal a session runs in, from the headers its hooks add.

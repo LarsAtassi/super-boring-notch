@@ -2,7 +2,7 @@
 
 A personal fork of [boring.notch](https://github.com/TheBoredTeam/boring.notch)
 — a macOS app that turns the MacBook notch into a media controller, calendar
-peek, file shelf, and HUD replacement.
+peek, file shelf, shortcut launcher, timer and Claude Code monitor.
 
 This is a personal build, published under the same licence as the original. Mostly vibe coded. Mostly.
 Upstream does the hard work; this repo adds a few changes on top. It is not
@@ -27,20 +27,38 @@ original work remains with its authors.
 
 - **Resizable open notch.** Settings → Layout has width and height sliders
   (400–1200 × 150–500 pt). Changes apply live, no relaunch.
-- **Apple Shortcuts.** Settings → Shortcuts lets you add shortcuts by name with
-  an icon and colour; they appear as buttons in the opened notch. Running one
-  uses the `shortcuts://` URL scheme, which works from inside the sandbox.
+- **Apple Shortcuts.** Settings → Shortcuts lets you pick from your installed
+  shortcuts and give each an icon and colour; they appear as buttons in the
+  opened notch. They run in the background through Shortcuts Events, so
+  Shortcuts.app does not come to the front.
+- **Shortcut tiles that show a result.** A tile can display what its shortcut
+  returns ("Online", "47 °C") and re-run it on a schedule, which turns a
+  launcher into a small status display.
+- **Claude Code.** Settings → Claude shows Claude Code sessions, running
+  agents and plan usage in the notch, with a crab while it works, a bell when
+  it needs you and a check mark when a longer turn finishes. Off by default;
+  it listens on `localhost:7777` for Claude Code's hooks.
+- **Timer.** A countdown started from the opened notch that keeps showing its
+  remaining time in the closed one.
+- **Clipboard history.** The last few copied texts, one click to copy again,
+  as a tab of its own or a panel on Home. Off by default; see
+  [Privacy](#privacy).
+- **No HUD replacement.** Upstream's volume and brightness HUD is removed, and
+  with it the Accessibility permission and the helper service it needed.
 - **Background only.** The app never takes a Dock icon; a menu is installed
   programmatically so Cmd-C/V/A still work in Settings without one. A toggle
   under General restores the Dock icon if you want it.
 - **Adaptive shortcut tiles.** Tiles are sized against the real available area
   so the panel fills its space instead of leaving a dead margin, and scroll
   when they genuinely cannot fit.
-- **Grid layout.** Settings → Layout sets the column count (2–6) and each
-  panel's width in columns (1–4). Panels fill a row in order and wrap onto the
-  next, with a live miniature of the arrangement in settings.
-- **Customisable panels.** Music, Calendar, Shortcuts and Mirror each have a
-  toggle and drag-to-reorder, and sit on optional cards.
+- **Grid layout.** Settings → Layout has a miniature of the opened notch that
+  is arranged by dragging: drop a panel next to another to share a row, onto
+  the edge of a row to give it a row of its own, or onto the tray to hide it,
+  and drag the handle between two panels to resize them. The grid has 2–6
+  columns.
+- **Customisable panels.** Music, Calendar, Shortcuts, Mirror, Claude, Timer and
+  Clipboard each have a toggle and a place in the order, and sit on optional
+  cards.
 - **Renamed** to Super Boring Notch (`SuperBoringNotch.app`).
 
 ### Fork changes
@@ -140,10 +158,12 @@ Granting is per-feature — skip what you don't use, the rest still works.
 
 | Prompt | Needed for |
 |---|---|
-| Accessibility | Intercepting the volume/brightness keys to draw the HUD |
 | Calendar | The calendar panel |
 | Camera | The mirror panel |
 | Automation (Music / Spotify) | Transport controls for those two apps |
+| Automation (Shortcuts Events) | Running and listing your shortcuts |
+| Automation (Terminal / iTerm2) | Jumping to the Claude Code session that needs input |
+| Paste from Other Apps | The clipboard history, on macOS versions that have this setting |
 | Audio Recording | The music visualiser |
 
 The Audio Recording prompt is the one that surprises people. The visualiser
@@ -173,6 +193,15 @@ reach the network only if you use them:
 - **Album art** is downloaded when the media source hands over a URL instead of
   embedded artwork. Spotify and Apple Music go through MediaRemote and send the
   image data directly, so nothing is fetched for them.
+
+The **clipboard history** (Settings → Clipboard, off by default) means the app
+reads everything you copy while it is on. It keeps the last few texts in
+memory only: nothing is written to disk or sent anywhere, and quitting the app
+forgets them. Entries a password manager marks as confidential are skipped.
+
+The **Claude Code** integration (off by default) opens a listener on
+`localhost:7777` that only accepts local connections. Claude Code's hooks post
+session events to it, which include your prompts; they stay in memory.
 
 Settings live in the app's own sandbox container. See
 [SECURITY-AUDIT.md](SECURITY-AUDIT.md) for the full review of what the code

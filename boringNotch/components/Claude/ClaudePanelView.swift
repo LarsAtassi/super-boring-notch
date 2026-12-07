@@ -57,8 +57,20 @@ struct ClaudePanelView: View {
                     // Billed to the API key: spend is what counts, from $0.00.
                     costView(claude.totalSessionCost ?? 0)
                 } else if let usage = claude.usage {
-                    ClaudeLimitRow(title: "Current session", window: usage.fiveHour, now: context.date)
+                    // Only for accounts that have a 5-hour limit. A plan
+                    // without one never reports it, and an empty bar for a
+                    // limit that does not exist would only raise questions.
+                    if let fiveHour = usage.shownFiveHour(at: context.date) {
+                        ClaudeLimitRow(title: "Current session", window: fiveHour, now: context.date)
+                    }
                     ClaudeLimitRow(title: "Weekly", window: usage.sevenDay, now: context.date)
+                    if let caption = staleCaption(now: context.date) {
+                        Text(caption)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(ClaudeColors.cream.opacity(0.4))
+                            .lineLimit(1)
+                            .help("Plan limits come from a Claude Code session in a terminal. Open one to refresh them.")
+                    }
                 } else if let cost = claude.totalSessionCost, cost > 0 {
                     // No plan limits arrive with API billing; show the spend instead.
                     // `> 0` keeps plan users on "waiting" before their first
@@ -81,6 +93,16 @@ struct ClaudePanelView: View {
         .onChange(of: historyEnabled) { _, enabled in
             if !enabled && page != .agents { page = .usage }
         }
+    }
+
+    /// "As of 2h ago", once the limits are old enough that they may no longer
+    /// be right. They only move while a terminal session is reporting.
+    private func staleCaption(now: Date) -> String? {
+        guard let updatedAt = claude.usageUpdatedAt else { return nil }
+        let age = now.timeIntervalSince(updatedAt)
+        guard age >= 10 * 60 else { return nil }
+        if age < 24 * 3600 { return "As of \(ClaudeDuration.text(age)) ago" }
+        return "As of " + updatedAt.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
     private func go(to newPage: ClaudePanelPage) {
@@ -214,18 +236,30 @@ struct ClaudePanelView: View {
         }
     }
 
+    /// Nothing to chart yet. Says which of the two reasons applies: no
+    /// session at all, or sessions that have not reported plan limits.
+    ///
+    /// The limits come from Claude Code's status line, which only a terminal
+    /// session has and which carries them only after the first reply. A
+    /// session elsewhere (the desktop app, an IDE) shows up here through its
+    /// hooks but never reports limits, so "send a prompt" would be wrong.
     private var waiting: some View {
-        VStack(spacing: 5) {
-            Image(systemName: "gauge.with.dots.needle.33percent")
+        let hasSessions = !claude.sessions.isEmpty
+        return VStack(spacing: 5) {
+            Image(systemName: hasSessions ? "gauge.with.dots.needle.33percent" : "terminal")
                 .font(.system(size: 20))
                 .foregroundStyle(ClaudeColors.coral.opacity(0.7))
-            Text("No usage yet")
+            Text(hasSessions ? "Plan limits not reported yet" : "No Claude Code session")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("Send a prompt in Claude Code")
+            Text(hasSessions
+                 ? "They arrive after the first reply of a session running in a terminal"
+                 : "Start Claude Code and its activity shows up here")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .multilineTextAlignment(.center)
     }

@@ -455,6 +455,8 @@ struct NotchHomeView: View {
     @Default(.showCalendar) private var showCalendarPanel
     @Default(.showShortcutsPanel) private var showShortcutsPanel
     @Default(.showMirror) private var showMirrorPanel
+    @Default(.showTimerPanel) private var showTimerPanel
+    @Default(.showClipboardPanel) private var showClipboardPanel
 
     var body: some View {
         Group {
@@ -487,6 +489,19 @@ struct NotchHomeView: View {
         Defaults[.notchGridColumns].clamped(to: NotchGrid.columnRange)
     }
 
+    /// The rows to draw. They are packed from every panel placed in the
+    /// layout and only then thinned to the ones on screen, so each panel stays
+    /// in the row it was given in Settings. Packing the visible ones alone
+    /// would let a panel hop up a row whenever the mirror is closed, into the
+    /// columns the mirror left.
+    private var panelRows: [[NotchPanel]] {
+        let visible = visiblePanels
+        let placed = NotchPanelLayout.orderedPanels.filter(\.isEnabled)
+        return NotchGrid.rows(for: placed, columns: columns)
+            .map { $0.filter(visible.contains) }
+            .filter { !$0.isEmpty }
+    }
+
     private var mainContent: some View {
         // Columns are measured and assigned explicitly rather than handed to
         // SwiftUI's `Grid`. `Grid` sizes columns to their content, so a panel
@@ -495,7 +510,7 @@ struct NotchHomeView: View {
         // takes the rest. A grid whose columns depend on content isn't a grid.
         GeometryReader { geo in
             let spacing = NotchMetrics.panelSpacing
-            let rows = NotchGrid.rows(for: visiblePanels, columns: columns)
+            let rows = panelRows
             let columnWidth = max(
                 1,
                 (geo.size.width - spacing * CGFloat(columns - 1)) / CGFloat(columns)
@@ -563,6 +578,15 @@ struct NotchHomeView: View {
 
         case .claude:
             ClaudePanelView()
+                .transition(.opacity)
+
+        case .timer:
+            TimerPanelView()
+                .transition(.opacity)
+
+        case .clipboard:
+            ClipboardPanelView()
+                .environmentObject(vm)
                 .transition(.opacity)
         }
     }

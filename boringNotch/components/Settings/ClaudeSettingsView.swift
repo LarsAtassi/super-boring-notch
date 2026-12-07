@@ -15,6 +15,9 @@ struct ClaudeSettings: View {
     @Default(.claudeInputSound) var claudeInputSound
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
+    @Default(.claudeUsageRing) var claudeUsageRing
+    @Default(.claudeDoneCue) var claudeDoneCue
+    @Default(.claudeDoneSound) var claudeDoneSound
     @Default(.claudeSessionHistory) var claudeSessionHistory
     @Default(.claudeAPIMode) var claudeAPIMode
     @Default(.claudeAPIBaseURL) var claudeAPIBaseURL
@@ -66,8 +69,11 @@ struct ClaudeSettings: View {
                     Toggle("Dancing crab in the closed notch while Claude works", isOn: $claudeLiveActivity)
                     if claudeLiveActivity {
                         Toggle("Show it beside the music bars while music plays", isOn: $claudeBesideMusic)
+                        Toggle("Usage ring on the left: the 5-hour limit, or the weekly one when no 5-hour window is running", isOn: $claudeUsageRing)
+                        Toggle("Check mark when Claude finishes a longer turn", isOn: $claudeDoneCue)
                     }
                     Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
+                    Toggle("Play a soft sound when Claude finishes a longer turn", isOn: $claudeDoneSound)
                     Toggle("Session history: click a session to see the agents since its last prompt", isOn: $claudeSessionHistory)
                         .onChange(of: claudeSessionHistory) { _, on in
                             if !on { ClaudeCodeManager.shared.clearHistory() }
@@ -75,7 +81,7 @@ struct ClaudeSettings: View {
                 } header: {
                     Text("Interface")
                 } footer: {
-                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panel and can be arranged under Layout.")
+                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panel and can be arranged under Layout. A turn counts as longer from 15 seconds. Plan limits come from a Claude Code session in a terminal; the last ones reported are kept until a new session updates them. A dot inside the ring means it shows the weekly limit.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

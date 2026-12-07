@@ -21,6 +21,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
     case shortcuts
     case mirror
     case claude
+    case timer
+    case clipboard
 
     var id: String { rawValue }
 
@@ -31,6 +33,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "Shortcuts"
         case .mirror: return "Mirror"
         case .claude: return "Claude"
+        case .timer: return "Timer"
+        case .clipboard: return "Clipboard"
         }
     }
 
@@ -41,6 +45,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "square.stack.3d.up.fill"
         case .mirror: return "web.camera"
         case .claude: return "terminal"
+        case .timer: return "timer"
+        case .clipboard: return "clipboard"
         }
     }
 
@@ -51,6 +57,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "Buttons that run your Apple Shortcuts"
         case .mirror: return "Live camera preview"
         case .claude: return "Claude Code plan limits, current and weekly"
+        case .timer: return "A countdown that keeps running in the closed notch"
+        case .clipboard: return "The last few texts you copied; needs the history switched on"
         }
     }
 
@@ -62,6 +70,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .shortcuts: return Defaults[.showShortcutsPanel]
             case .mirror: return Defaults[.showMirror]
             case .claude: return Defaults[.showClaudePanel]
+            case .timer: return Defaults[.showTimerPanel]
+            case .clipboard: return Defaults[.showClipboardPanel]
             }
         }
         nonmutating set {
@@ -71,6 +81,8 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .shortcuts: Defaults[.showShortcutsPanel] = newValue
             case .mirror: Defaults[.showMirror] = newValue
             case .claude: Defaults[.showClaudePanel] = newValue
+            case .timer: Defaults[.showTimerPanel] = newValue
+            case .clipboard: Defaults[.showClipboardPanel] = newValue
             }
         }
     }
@@ -80,7 +92,7 @@ extension Defaults.Keys {
     /// Order only — whether a panel is on lives in that panel's own key.
     static let notchPanelOrder = Key<[NotchPanel]>(
         "notchPanelOrder",
-        default: [.music, .calendar, .shortcuts, .mirror, .claude]
+        default: [.music, .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard]
     )
 
     /// Columns in the opened notch's grid.
@@ -100,7 +112,7 @@ extension NotchPanel {
     var defaultSpan: Int {
         switch self {
         case .music: return 2
-        case .calendar, .shortcuts, .mirror, .claude: return 1
+        case .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard: return 1
         }
     }
 
@@ -125,7 +137,9 @@ extension NotchPanel {
 
 enum NotchGrid {
     static let columnRange: ClosedRange<Int> = 2...6
-    static let spanRange: ClosedRange<Int> = 1...4
+    /// Up to the widest grid, so a panel can be stored at any width the grid
+    /// can show. Rows clamp a span to their own column count when packing.
+    static let spanRange: ClosedRange<Int> = 1...columnRange.upperBound
 
     /// Packs spans into rows, keeping order and never splitting an item across
     /// rows. A span wider than the grid is clamped to full width rather than
@@ -217,6 +231,52 @@ enum NotchGrid {
         for index in others {
             result[index] = base + (extra > 0 ? 1 : 0)
             if extra > 0 { extra -= 1 }
+        }
+        return result
+    }
+
+    /// Spans for the same panels after the grid goes from `oldColumns` to
+    /// `newColumns`, keeping every row together where it can.
+    ///
+    /// Without this a width chosen in a wide grid is simply too wide for a
+    /// narrow one: a panel three columns wide fills a three-column grid on
+    /// its own and pushes its neighbour onto a second row. Each row keeps its
+    /// proportions instead. Pure and index-based, like the rest.
+    static func refit(spans: [Int], from oldColumns: Int, to newColumns: Int) -> [Int] {
+        var result = spans
+        for row in packRows(spans: spans, columns: oldColumns) {
+            let shown = expandSpans(row.map { spans[$0] }, columns: oldColumns)
+            let fitted = share(max(1, newColumns), inProportionTo: shown)
+            for (position, index) in row.enumerated() {
+                result[index] = fitted[position]
+            }
+        }
+        return result
+    }
+
+    /// Splits `columns` among items in proportion to `weights`, at least one
+    /// each. With more items than columns everything gets one and the row
+    /// wraps; nothing else can be done for it.
+    static func share(_ columns: Int, inProportionTo weights: [Int]) -> [Int] {
+        guard weights.count < columns else {
+            return Array(repeating: 1, count: weights.count)
+        }
+        let total = Double(max(1, weights.reduce(0, +)))
+        let exact = weights.map { Double(max(0, $0)) / total * Double(columns) }
+        var result = exact.map { max(1, Int($0.rounded(.down))) }
+
+        // The minimum of one can overshoot; take it back from the widest.
+        while result.reduce(0, +) > columns,
+              let widest = result.indices.max(by: { result[$0] < result[$1] }),
+              result[widest] > 1 {
+            result[widest] -= 1
+        }
+        // Rounding down leaves columns over; they go to whoever lost most.
+        while result.reduce(0, +) < columns,
+              let neediest = result.indices.max(by: {
+                  exact[$0] - Double(result[$0]) < exact[$1] - Double(result[$1])
+              }) {
+            result[neediest] += 1
         }
         return result
     }
