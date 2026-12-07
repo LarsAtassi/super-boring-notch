@@ -18,6 +18,7 @@ struct BoringHeader: View {
     @Default(.clipboardHistory) var clipboardHistory
     @Default(.showClipboardTab) var showClipboardTab
     @Default(.boringShelf) var boringShelf
+    @Default(.showMirror) var showMirror
     @Namespace private var tabSelection
     /// Measured width of the buttons on the right (mirror, settings, battery),
     /// which share that side with any tabs that did not fit on the left.
@@ -128,7 +129,7 @@ struct BoringHeader: View {
                         Spacer(minLength: 0)
                     }
                     HStack(spacing: Self.rightSpacing) {
-                        if Defaults[.showMirror] {
+                        if showMirror {
                             Button(action: {
                                 vm.toggleCameraPreview()
                             }) {

@@ -5,6 +5,7 @@
 //  Created by Harsh Vardhan  Goswami  on 04/08/24.
 //
 
+import AVFoundation
 import Combine
 import Defaults
 import SwiftUI
@@ -146,12 +147,22 @@ class BoringViewModel: NSObject, ObservableObject {
         return max(0, menuBarHeight - currentHeight)
     }
 
+    /// The header's camera button. One click is enough whatever state the
+    /// camera permission is in: the system is asked for the current answer
+    /// rather than trusting a copy that starts out as "not asked yet", and
+    /// when macOS has to prompt first, the mirror opens as soon as access is
+    /// granted instead of waiting for a second click.
     func toggleCameraPreview() {
         if isRequestingAuthorization {
             return
         }
 
-        switch webcamManager.authorizationStatus {
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        if webcamManager.authorizationStatus != status {
+            webcamManager.authorizationStatus = status
+        }
+
+        switch status {
         case .authorized:
             if webcamManager.isSessionRunning {
                 webcamManager.stopSession()
@@ -184,12 +195,24 @@ class BoringViewModel: NSObject, ObservableObject {
 
         case .notDetermined:
             isRequestingAuthorization = true
-            webcamManager.checkAndRequestVideoAuthorization()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                self.isRequestingAuthorization = false
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.isRequestingAuthorization = false
+                    self.webcamManager.authorizationStatus = granted ? .authorized : .denied
+                    guard granted else { return }
+                    self.webcamManager.checkCameraAvailability()
+                    // The prompt takes the pointer away, so the notch may have
+                    // closed meanwhile. The mirror still opens, but the camera
+                    // only starts while there is a notch to show it in.
+                    if self.notchState == .open {
+                        self.webcamManager.startSession()
+                    }
+                    self.isCameraExpanded = true
+                }
             }
 
-        default:
+        @unknown default:
             break
         }
     }
