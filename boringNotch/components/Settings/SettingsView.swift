@@ -63,6 +63,9 @@ struct SettingsView: View {
                     NavigationLink(value: "Clipboard") {
                         Label("Clipboard", systemImage: "clipboard")
                     }
+                    NavigationLink(value: "Stats") {
+                        Label("Stats", systemImage: "cpu")
+                    }
                 }
 
                 Section("System") {
@@ -114,6 +117,8 @@ struct SettingsView: View {
                     TimerSettings()
                 case "Clipboard":
                     ClipboardSettings()
+                case "Stats":
+                    SystemStatsSettings()
                 case "Extensions":
                     GeneralSettings()
                 case "Advanced":

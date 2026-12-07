@@ -25,6 +25,7 @@ struct LayoutSettings: View {
     @Default(.showClaudePanel) private var showClaude
     @Default(.showTimerPanel) private var showTimer
     @Default(.showClipboardPanel) private var showClipboard
+    @Default(.showSystemStatsPanel) private var showStats
     @Default(.claudeIntegration) private var claudeIntegration
 
     @State private var showsList = false
@@ -38,6 +39,10 @@ struct LayoutSettings: View {
         let panels: [NotchPanel]
         let spans: [Int]
     }
+
+    /// The arrangement each row count was last left with, on the same terms:
+    /// trying two rows and going back to one gives the one-row layout back.
+    @State private var rememberedRows: [Int: LayoutEditorRows] = [:]
 
     var body: some View {
         Form {
@@ -60,13 +65,15 @@ struct LayoutSettings: View {
 
                 LabeledContent("Height") {
                     HStack(spacing: 10) {
-                        Slider(value: $openHeight, in: OpenNotchSizeLimits.heightRange)
+                        // Shows the height in use, which is the chosen one
+                        // unless the rows need more.
+                        Slider(value: heightBinding, in: heightRange)
                             .onChange(of: openHeight) { _, value in
                                 let snapped = (value / 5).rounded() * 5
                                 if snapped != value { openHeight = snapped }
                                 postSizeChange()
                             }
-                        Text("\(openHeight, specifier: "%.0f") pt")
+                        Text("\(effectiveHeight, specifier: "%.0f") pt")
                             .font(.system(.body, design: .rounded))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -88,14 +95,19 @@ struct LayoutSettings: View {
             } header: {
                 Text("Opened notch size")
             } footer: {
-                Text("Applies to the notch when it is expanded. The closed notch keeps its real size, which is set under Appearance.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Applies to the notch when it is expanded. The closed notch keeps its real size, which is set under Appearance.")
+                    Text(rowCount == 1
+                         ? "The notch is at least \(Int(heightRange.lowerBound)) pt tall, so that no panel is cut off."
+                         : "With \(rowCount) rows of panels the notch is at least \(Int(heightRange.lowerBound)) pt tall, so that no panel is cut off.")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Section {
                 LayoutEditor(
-                    notchSize: CGSize(width: openWidth, height: openHeight),
+                    notchSize: CGSize(width: openWidth, height: effectiveHeight),
                     columns: gridColumns,
                     visible: enabledPanels,
                     hidden: panels.filter { !$0.isEnabled },
@@ -115,6 +127,14 @@ struct LayoutSettings: View {
                     refitWidths(from: old, to: new)
                 }
 
+                Picker("Rows", selection: rowsBinding) {
+                    ForEach(rowChoices, id: \.self) { count in
+                        Text("\(count)").tag(count)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(rowChoices.count < 2)
+
                 Defaults.Toggle(key: .notchPanelCards) {
                     Text("Show panels on cards")
                 }
@@ -123,6 +143,7 @@ struct LayoutSettings: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Drag a panel next to another to put them in one row, or onto the top or bottom edge of a row to give it a row of its own. Drag the handle between two panels to resize them, down to one column. Drag a panel to the tray to hide it.")
+                    Text("Rows spreads the panels over that many rows, and the notch grows taller to fit them. A row holds one panel per column at most.")
                     if flaggedPanels.contains(.claude) {
                         Label(
                             "Claude stays out of the notch until Claude Code integration is switched on under Claude.",
@@ -190,6 +211,76 @@ struct LayoutSettings: View {
 
     private var enabledPanels: [NotchPanel] {
         panels.filter(\.isEnabled)
+    }
+
+    /// The enabled panels as the rows the editor shows.
+    private var editorRows: LayoutEditorRows {
+        let shown = enabledPanels
+        return LayoutEditorRows(
+            visible: shown,
+            spans: Dictionary(uniqueKeysWithValues: shown.map { ($0, $0.span) }),
+            columns: gridColumns
+        )
+    }
+
+    /// Rows the opened notch makes room for; see `NotchPanelLayout.rowCount`.
+    private var rowCount: Int {
+        NotchPanelLayout.rowCount
+    }
+
+    private var heightRange: ClosedRange<CGFloat> {
+        OpenNotchSizeLimits.currentHeightRange
+    }
+
+    /// The height the notch opens at: the chosen one, or what the rows need
+    /// if that is more.
+    private var effectiveHeight: CGFloat {
+        openHeight.clamped(to: heightRange)
+    }
+
+    private var heightBinding: Binding<CGFloat> {
+        Binding(
+            get: { effectiveHeight },
+            set: { openHeight = $0.clamped(to: heightRange) }
+        )
+    }
+
+    /// Row counts the current panels can be arranged in, and always the
+    /// current one so the picker never shows a blank.
+    private var rowChoices: [Int] {
+        let rows = editorRows
+        guard !rows.isEmpty else { return [1] }
+        let upper = min(OpenNotchSizeLimits.maximumRows, rows.mostRows)
+        var choices = rows.fewestRows <= upper ? Array(rows.fewestRows...upper) : []
+        if !choices.contains(rows.rows.count) { choices.append(rows.rows.count) }
+        return choices.sorted()
+    }
+
+    private var rowsBinding: Binding<Int> {
+        Binding(
+            get: { max(1, editorRows.rows.count) },
+            set: { setRowCount($0) }
+        )
+    }
+
+    /// Spreads the panels over `target` rows. A row count visited before,
+    /// with the same panels in the same order, gets back the arrangement it
+    /// had. Panels dragged into a new order since then are a newer wish than
+    /// the remembered rows, so those are spread afresh.
+    private func setRowCount(_ target: Int) {
+        let current = editorRows
+        guard !current.isEmpty, target != current.rows.count else { return }
+        rememberedRows[current.rows.count] = current
+
+        let next: LayoutEditorRows
+        if let remembered = rememberedRows[target],
+           remembered.columns == current.columns,
+           remembered.order == current.order {
+            next = remembered
+        } else {
+            next = current.withRowCount(target)
+        }
+        applyLayout(visible: next.order, spans: next.spans)
     }
 
     /// Placed in the layout but held back by another setting.

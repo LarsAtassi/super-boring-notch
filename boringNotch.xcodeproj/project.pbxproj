@@ -146,6 +146,9 @@
 		F38DE6482D8243E7008B5C6D /* BatteryActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F38DE6472D8243E2008B5C6D /* BatteryActivityManager.swift */; };
 		FFDEB88E2C865618B7D889AB /* ShortcutItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1A22DB9B6956809FB19120 /* ShortcutItem.swift */; };
 		2B161788899DA562FB70C283 /* TimerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2556E04BBA97E7ECCEC8FAB /* TimerManager.swift */; };
+		5A7E10020000000000C0FFEE /* SystemStatsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E10010000000000C0FFEE /* SystemStatsManager.swift */; };
+		5A7E10040000000000C0FFEE /* SystemStatsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E10030000000000C0FFEE /* SystemStatsPanelView.swift */; };
+		5A7E10060000000000C0FFEE /* SystemStatsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E10050000000000C0FFEE /* SystemStatsSettingsView.swift */; };
 		32B397B0CEEBECC25D5A0B10 /* ClipboardManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED91196EAF0C8926E221B2E /* ClipboardManager.swift */; };
 		C3EB6CCAC2CA0D3EC93544FA /* ShortcutResultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4B351AC966724D75797794 /* ShortcutResultStore.swift */; };
 		BA0328CA97E5E74A60EFBBF2 /* TimerClipboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 160C6E3BC93BAF6B3EA8739D /* TimerClipboardSettingsView.swift */; };
@@ -302,6 +305,9 @@
 		F49966678ACA57BFA00161B3 /* SystemAudioMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudioMonitor.swift; sourceTree = "<group>"; };
 		FC587CB767FD523FA8E34D6E /* NotchMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchMetrics.swift; sourceTree = "<group>"; };
 		E2556E04BBA97E7ECCEC8FAB /* TimerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerManager.swift; sourceTree = "<group>"; };
+		5A7E10010000000000C0FFEE /* SystemStatsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemStatsManager.swift; sourceTree = "<group>"; };
+		5A7E10030000000000C0FFEE /* SystemStatsPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemStatsPanelView.swift; sourceTree = "<group>"; };
+		5A7E10050000000000C0FFEE /* SystemStatsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemStatsSettingsView.swift; sourceTree = "<group>"; };
 		CED91196EAF0C8926E221B2E /* ClipboardManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardManager.swift; sourceTree = "<group>"; };
 		4D4B351AC966724D75797794 /* ShortcutResultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutResultStore.swift; sourceTree = "<group>"; };
 		160C6E3BC93BAF6B3EA8739D /* TimerClipboardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerClipboardSettingsView.swift; sourceTree = "<group>"; };
@@ -477,6 +483,7 @@
 				507266DA2C908E2E00A2D00D /* HoverButton.swift */,
 				A4ECA13A7D9A028FFD2CBCA9 /* Timer */,
 				974AF5C50F4DF741F430B2A7 /* Clipboard */,
+				5A7E10070000000000C0FFEE /* Stats */,
 			);
 			path = components;
 			sourceTree = "<group>";
@@ -495,6 +502,7 @@
 				14C08BB52C8DE42D000F8AA0 /* CalendarManager.swift */,
 				E2556E04BBA97E7ECCEC8FAB /* TimerManager.swift */,
 				CED91196EAF0C8926E221B2E /* ClipboardManager.swift */,
+				5A7E10010000000000C0FFEE /* SystemStatsManager.swift */,
 				4D4B351AC966724D75797794 /* ShortcutResultStore.swift */,
 			);
 			path = managers;
@@ -714,6 +722,7 @@
 				B1B112902C6A572100093D8F /* EditPanelView.swift */,
 				B1C448972C972CC4001F0858 /* ListItemPopover.swift */,
 				160C6E3BC93BAF6B3EA8739D /* TimerClipboardSettingsView.swift */,
+				5A7E10050000000000C0FFEE /* SystemStatsSettingsView.swift */,
 				FA09186ACA91C5F524FE39F9 /* LayoutEditorView.swift */,
 			);
 			path = Settings;
@@ -753,6 +762,14 @@
 				F31824BF30C4511000857C9D /* ClaudePanelView.swift */,
 			);
 			path = Claude;
+			sourceTree = "<group>";
+		};
+		5A7E10070000000000C0FFEE /* Stats */ = {
+			isa = PBXGroup;
+			children = (
+				5A7E10030000000000C0FFEE /* SystemStatsPanelView.swift */,
+			);
+			path = Stats;
 			sourceTree = "<group>";
 		};
 		A4ECA13A7D9A028FFD2CBCA9 /* Timer */ = {
@@ -967,6 +984,9 @@
 				C3EB6CCAC2CA0D3EC93544FA /* ShortcutResultStore.swift in Sources */,
 				32B397B0CEEBECC25D5A0B10 /* ClipboardManager.swift in Sources */,
 				2B161788899DA562FB70C283 /* TimerManager.swift in Sources */,
+				5A7E10020000000000C0FFEE /* SystemStatsManager.swift in Sources */,
+				5A7E10040000000000C0FFEE /* SystemStatsPanelView.swift in Sources */,
+				5A7E10060000000000C0FFEE /* SystemStatsSettingsView.swift in Sources */,
 				9A987A0D2C73CA66005CA465 /* ShelfView.swift in Sources */,
 				1132E5142E777B920068732D /* YouTubeMusicNetworking.swift in Sources */,
 				1132E5122E777B6E0068732D /* YouTubeMusicModels.swift in Sources */,

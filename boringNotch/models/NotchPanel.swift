@@ -6,6 +6,7 @@
 //
 
 import Defaults
+import os
 import SwiftUI
 
 /// A section of the opened notch's home view.
@@ -23,6 +24,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
     case claude
     case timer
     case clipboard
+    case stats
 
     var id: String { rawValue }
 
@@ -35,6 +37,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .claude: return "Claude"
         case .timer: return "Timer"
         case .clipboard: return "Clipboard"
+        case .stats: return "Stats"
         }
     }
 
@@ -47,6 +50,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .claude: return "terminal"
         case .timer: return "timer"
         case .clipboard: return "clipboard"
+        case .stats: return "cpu"
         }
     }
 
@@ -59,6 +63,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .claude: return "Claude Code plan limits, current and weekly"
         case .timer: return "A countdown that keeps running in the closed notch"
         case .clipboard: return "The last few texts you copied; needs the history switched on"
+        case .stats: return "Processor, graphics, memory, network and disk at a glance"
         }
     }
 
@@ -72,6 +77,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .claude: return Defaults[.showClaudePanel]
             case .timer: return Defaults[.showTimerPanel]
             case .clipboard: return Defaults[.showClipboardPanel]
+            case .stats: return Defaults[.showSystemStatsPanel]
             }
         }
         nonmutating set {
@@ -83,6 +89,7 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .claude: Defaults[.showClaudePanel] = newValue
             case .timer: Defaults[.showTimerPanel] = newValue
             case .clipboard: Defaults[.showClipboardPanel] = newValue
+            case .stats: Defaults[.showSystemStatsPanel] = newValue
             }
         }
     }
@@ -92,7 +99,7 @@ extension Defaults.Keys {
     /// Order only — whether a panel is on lives in that panel's own key.
     static let notchPanelOrder = Key<[NotchPanel]>(
         "notchPanelOrder",
-        default: [.music, .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard]
+        default: [.music, .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard, .stats]
     )
 
     /// Columns in the opened notch's grid.
@@ -112,7 +119,7 @@ extension NotchPanel {
     var defaultSpan: Int {
         switch self {
         case .music: return 2
-        case .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard: return 1
+        case .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard, .stats: return 1
         }
     }
 
@@ -297,11 +304,65 @@ enum NotchPanelLayout {
     /// this a panel added in a later version would silently never render.
     @MainActor
     static var orderedPanels: [NotchPanel] {
+        repairedOrder
+    }
+
+    /// `orderedPanels` without the main actor, for the notch's size, which is
+    /// read from places that are not on it.
+    private static var repairedOrder: [NotchPanel] {
         let stored = Defaults[.notchPanelOrder]
         let known = stored.filter { NotchPanel.allCases.contains($0) }
         let missing = NotchPanel.allCases.filter { !known.contains($0) }
         return known + missing
     }
+
+    /// The opened notches that are showing the mirror right now, by view
+    /// model. Kept here rather than asked of the view models because the
+    /// notch's size is worked out in places that have none to ask.
+    private static let openMirrors = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
+
+    static var mirrorIsOpen: Bool {
+        openMirrors.withLock { !$0.isEmpty }
+    }
+
+    static func setMirrorOpen(_ open: Bool, for owner: AnyObject) {
+        let id = ObjectIdentifier(owner)
+        openMirrors.withLock { mirrors in
+            if open { mirrors.insert(id) } else { mirrors.remove(id) }
+        }
+    }
+
+    /// How many rows of panels the opened notch has to make room for.
+    ///
+    /// Counted from the panels that are switched on, packed the way the notch
+    /// packs them, leaving out the rows that are not drawn: one that holds
+    /// nothing but a Claude panel waiting for the integration to be switched
+    /// on, or nothing but a mirror that is closed. A mirror on a row of its
+    /// own therefore makes the notch taller only while it is open. Counting
+    /// it always would leave a closed mirror's row as empty height.
+    static var rowCount: Int {
+        let placed = repairedOrder.filter(\.isEnabled)
+        let columns = Defaults[.notchGridColumns].clamped(to: NotchGrid.columnRange)
+        let mirrorOpen = mirrorIsOpen
+        let rows = NotchGrid.rows(for: placed, columns: columns).filter { row in
+            row.contains { panel in
+                switch panel {
+                case .claude: return Defaults[.claudeIntegration]
+                case .mirror: return mirrorOpen
+                default: return true
+                }
+            }
+        }
+        return max(1, rows.count)
+    }
+
+    /// Every setting that can change `rowCount`.
+    static let rowCountKeys: [Defaults._AnyKey] = [
+        .notchPanelOrder, .notchPanelSpans, .notchGridColumns,
+        .showMusicPanel, .showCalendar, .showShortcutsPanel, .showMirror,
+        .showClaudePanel, .showTimerPanel, .showClipboardPanel,
+        .showSystemStatsPanel, .claudeIntegration,
+    ]
 
     @MainActor
     static func setOrder(_ panels: [NotchPanel]) {

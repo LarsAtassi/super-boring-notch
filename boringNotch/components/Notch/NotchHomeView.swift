@@ -457,6 +457,7 @@ struct NotchHomeView: View {
     @Default(.showMirror) private var showMirrorPanel
     @Default(.showTimerPanel) private var showTimerPanel
     @Default(.showClipboardPanel) private var showClipboardPanel
+    @Default(.showSystemStatsPanel) private var showSystemStatsPanel
 
     var body: some View {
         Group {
@@ -587,6 +588,10 @@ struct NotchHomeView: View {
         case .clipboard:
             ClipboardPanelView()
                 .environmentObject(vm)
+                .transition(.opacity)
+
+        case .stats:
+            SystemStatsPanelView()
                 .transition(.opacity)
         }
     }

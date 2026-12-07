@@ -43,6 +43,9 @@ original work remains with its authors.
 - **Clipboard history.** The last few copied texts, one click to copy again,
   as a tab of its own or a panel on Home. Off by default; see
   [Privacy](#privacy).
+- **Stats.** Processor, graphics, memory, network and disk in the opened notch,
+  with graphs where the panel is wide enough for them. Off by default; nothing
+  is measured while it is off, and it needs no permission.
 - **No HUD replacement.** Upstream's volume and brightness HUD is removed, and
   with it the Accessibility permission and the helper service it needed.
 - **Background only.** The app never takes a Dock icon; a menu is installed
@@ -55,10 +58,12 @@ original work remains with its authors.
   is arranged by dragging: drop a panel next to another to share a row, onto
   the edge of a row to give it a row of its own, or onto the tray to hide it,
   and drag the handle between two panels to resize them. The grid has 2–6
-  columns.
-- **Customisable panels.** Music, Calendar, Shortcuts, Mirror, Claude, Timer and
-  Clipboard each have a toggle and a place in the order, and sit on optional
-  cards.
+  columns. A Rows control spreads the panels over one to three rows, and the
+  notch grows taller with each row (at least 170, 302 and 434 pt) so that no
+  panel is cut off.
+- **Customisable panels.** Music, Calendar, Shortcuts, Mirror, Claude, Timer,
+  Clipboard and Stats each have a toggle and a place in the order, and sit on
+  optional cards.
 - **Renamed** to Super Boring Notch (`SuperBoringNotch.app`).
 
 ### Fork changes

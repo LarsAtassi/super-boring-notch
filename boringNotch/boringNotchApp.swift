@@ -360,6 +360,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeCodeManager.shared.activate()
         ClipboardManager.shared.activate()
         ShortcutResultStore.shared.activate()
+        SystemStatsManager.shared.activate()
+        OpenNotchSizeFollower.shared.activate()
 
 
         NotificationCenter.default.addObserver(

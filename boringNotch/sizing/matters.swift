@@ -5,6 +5,7 @@
 //  Created by Harsh Vardhan  Goswami  on 05/08/24.
 //
 
+import Combine
 import Defaults
 import Foundation
 import SwiftUI
@@ -14,23 +15,89 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 let shadowPadding: CGFloat = 20
 
-/// Bounds for the user-configurable expanded notch. The lower bounds are what the
-/// home layout can still render without clipping; the upper bounds keep the panel
-/// from growing past a typical built-in display.
+/// Bounds for the user-configurable expanded notch. The upper bounds keep the
+/// panel from growing past a typical built-in display. The lowest height in use
+/// depends on how many rows of panels there are; see `minimumHeight`.
 enum OpenNotchSizeLimits {
     static let widthRange: ClosedRange<CGFloat> = 400...1200
     static let heightRange: ClosedRange<CGFloat> = 150...500
     static let defaultWidth: CGFloat = 640
     static let defaultHeight: CGFloat = 190
+
+    /// Most rows the Layout page offers. Three rows at their minimum height
+    /// still fit under `heightRange`'s upper bound.
+    static let maximumRows = 3
+
+    /// The least height a row of panels can be given before the panels in it
+    /// start to lose an edge. Measured: the timer needs 110 pt and the
+    /// calendar's empty state 120 pt.
+    static let minimumRowHeight: CGFloat = 120
+
+    /// Everything in the opened notch that is not a row of panels: the header,
+    /// as tall as the tallest built-in notch, and the padding under the rows.
+    static let chromeHeight: CGFloat = 50
+
+    /// The shortest the opened notch may be with this many rows of panels.
+    /// Cards take their padding out of each row, so rows on cards are given
+    /// that much more.
+    static func minimumHeight(rows: Int, onCards: Bool) -> CGFloat {
+        let rows = CGFloat(max(1, rows))
+        let rowHeight = minimumRowHeight + (onCards ? NotchMetrics.panelPadding * 2 : 0)
+        let needed = chromeHeight + rowHeight * rows + NotchMetrics.panelSpacing * (rows - 1)
+        return needed.clamped(to: heightRange)
+    }
+
+    /// The heights the opened notch may have with the panels as they are
+    /// arranged now.
+    static var currentHeightRange: ClosedRange<CGFloat> {
+        let minimum = minimumHeight(
+            rows: NotchPanelLayout.rowCount,
+            onCards: Defaults[.notchPanelCards]
+        )
+        return minimum...heightRange.upperBound
+    }
 }
 
 /// Size of the notch while open. Computed rather than constant so changing the
 /// setting takes effect without a relaunch.
+///
+/// The height is the one the user chose, raised where the panels are arranged
+/// in more rows than that height can hold. The stored setting is left alone,
+/// so going back to fewer rows gives the chosen height back.
 var openNotchSize: CGSize {
     .init(
         width: Defaults[.openNotchWidth].clamped(to: OpenNotchSizeLimits.widthRange),
-        height: Defaults[.openNotchHeight].clamped(to: OpenNotchSizeLimits.heightRange)
+        height: Defaults[.openNotchHeight].clamped(to: OpenNotchSizeLimits.currentHeightRange)
     )
+}
+
+/// Tells the window when the opened notch's size changes for a reason other
+/// than the size sliders: a panel switched on from its own settings page, or
+/// dragged onto a new row, makes the notch taller, and so does opening a
+/// mirror that has a row to itself.
+@MainActor
+final class OpenNotchSizeFollower {
+    static let shared = OpenNotchSizeFollower()
+
+    private var observation: AnyCancellable?
+    private var lastSize = openNotchSize
+
+    private init() {}
+
+    /// Called once at launch.
+    func activate() {
+        guard observation == nil else { return }
+        observation = Defaults.publisher(keys: NotchPanelLayout.rowCountKeys + [.notchPanelCards], options: [])
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.check() }
+    }
+
+    func check() {
+        let size = openNotchSize
+        guard size != lastSize else { return }
+        lastSize = size
+        NotificationCenter.default.post(name: .openNotchSizeChanged, object: nil)
+    }
 }
 
 var windowSize: CGSize {

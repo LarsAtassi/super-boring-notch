@@ -185,6 +185,87 @@ struct LayoutEditorRows: Equatable {
         return result
     }
 
+    /// Fewest rows these panels can be put in: a row holds one panel per
+    /// column at most.
+    var fewestRows: Int {
+        let panels = rows.reduce(0) { $0 + $1.count }
+        return max(1, Int((Double(panels) / Double(columns)).rounded(.up)))
+    }
+
+    /// Most rows these panels can be spread over: one each.
+    var mostRows: Int {
+        max(1, rows.reduce(0) { $0 + $1.count })
+    }
+
+    /// The same panels, in the same order, in `target` rows.
+    ///
+    /// Going down, neighbouring rows are joined, the pair with the fewest
+    /// panels first, so the rows the user built stay together as long as they
+    /// can. Going up, the fullest row is split in two. Either way the new rows
+    /// share the grid's columns in proportion to the widths the panels had.
+    /// A count the panels cannot be put in leaves the rows as close to it as
+    /// they get.
+    func withRowCount(_ target: Int) -> LayoutEditorRows {
+        let target = target.clamped(to: fewestRows...max(fewestRows, mostRows))
+        var next = self
+
+        while next.rows.count > target {
+            let joinable = next.rows.indices.dropLast().filter {
+                next.rows[$0].count + next.rows[$0 + 1].count <= columns
+            }
+            // Of equally small pairs, the lower one: the top row is the one
+            // the eye lands on, and the one to disturb last.
+            guard let upper = joinable.min(by: {
+                let left = next.rows[$0].count + next.rows[$0 + 1].count
+                let right = next.rows[$1].count + next.rows[$1 + 1].count
+                return (left, -$0) < (right, -$1)
+            }) else {
+                // No two neighbours fit in one row, though the panels would
+                // fit in fewer rows: deal them out again from the top.
+                return dealt(into: target)
+            }
+            let joined = next.rows[upper] + next.rows[upper + 1]
+            next.rows[upper] = Self.filling(joined, columns: columns)
+            next.rows.remove(at: upper + 1)
+        }
+
+        while next.rows.count < target {
+            guard let fullest = next.rows.indices.max(by: {
+                (next.rows[$0].count, $0) < (next.rows[$1].count, $1)
+            }), next.rows[fullest].count > 1 else { break }
+            let row = next.rows[fullest]
+            let kept = (row.count + 1) / 2
+            next.rows[fullest] = Self.filling(Array(row[..<kept]), columns: columns)
+            next.rows.insert(Self.filling(Array(row[kept...]), columns: columns), at: fullest + 1)
+        }
+
+        return next
+    }
+
+    /// Every panel in order, in `count` rows as even in length as they come.
+    private func dealt(into count: Int) -> LayoutEditorRows {
+        let items = rows.flatMap { $0 }
+        guard count > 0, items.count <= count * columns else { return self }
+        var next = self
+        next.rows = []
+        var start = 0
+        for index in 0..<count {
+            let remainingRows = count - index
+            let length = Int((Double(items.count - start) / Double(remainingRows)).rounded(.up))
+            guard length > 0 else { continue }
+            next.rows.append(Self.filling(Array(items[start..<start + length]), columns: columns))
+            start += length
+        }
+        return next
+    }
+
+    /// A row's panels given the whole grid between them, in proportion to
+    /// the widths they came with.
+    private static func filling(_ row: [Item], columns: Int) -> [Item] {
+        let shared = NotchGrid.share(columns, inProportionTo: row.map(\.span))
+        return zip(row, shared).map { Item(panel: $0.panel, span: $1) }
+    }
+
     private func keepingWidths(of original: LayoutEditorRows) -> LayoutEditorRows {
         var next = self
         for rowIndex in next.rows.indices {

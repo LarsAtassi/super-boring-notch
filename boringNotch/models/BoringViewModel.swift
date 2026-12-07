@@ -44,7 +44,18 @@ class BoringViewModel: NSObject, ObservableObject {
     @Published var closedNotchSize: CGSize = getClosedNotchSize()
     
     let webcamManager = WebcamManager.shared
-    @Published var isCameraExpanded: Bool = false
+    @Published var isCameraExpanded: Bool = false {
+        didSet {
+            guard isCameraExpanded != oldValue else { return }
+            // A mirror on a row of its own adds that row to the notch while
+            // it is open, so the notch grows and shrinks with it.
+            NotchPanelLayout.setMirrorOpen(isCameraExpanded, for: self)
+            if notchState == .open {
+                withAnimation(NotchMetrics.layoutAnimation) { notchSize = openNotchSize }
+            }
+            Task { @MainActor in OpenNotchSizeFollower.shared.check() }
+        }
+    }
     @Published var isRequestingAuthorization: Bool = false
     
     deinit {
@@ -52,6 +63,7 @@ class BoringViewModel: NSObject, ObservableObject {
     }
 
     func destroy() {
+        NotchPanelLayout.setMirrorOpen(false, for: self)
         cancellables.forEach { $0.cancel() }
         cancellables.removeAll()
     }
