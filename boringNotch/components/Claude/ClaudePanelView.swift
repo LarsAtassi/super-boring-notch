@@ -27,6 +27,7 @@ struct ClaudePanelView: View {
     @ObservedObject private var api = ClaudeAPIMode.shared
     @Default(.claudeAPIMode) private var apiModeOn
     @Default(.claudeSessionHistory) private var historyEnabled
+    @Default(.claudeFinishedCue) private var finishedCue
     @State private var page: ClaudePanelPage = .usage
 
     var body: some View {
@@ -155,6 +156,23 @@ struct ClaudePanelView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
+            }
+            if finishedCue && claude.sessionsJustFinished > 0 {
+                Button {
+                    claude.focusFinishedSession()
+                } label: {
+                    HStack(spacing: 4) {
+                        ClaudeFinishedCheck()
+                        if !compact {
+                            Text("Done")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(ClaudeColors.coral)
+                    .modifier(ClaudePill(tint: ClaudeColors.coral))
+                }
+                .buttonStyle(.plain)
+                .help("Claude finished: go to the session")
             }
             if claude.activeAgentCount > 0 {
                 Button {

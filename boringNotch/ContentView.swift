@@ -24,6 +24,7 @@ struct ContentView: View {
     @Default(.claudeIntegration) var claudeIntegration
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
+    @Default(.claudeFinishedCue) var claudeFinishedCue
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
@@ -71,10 +72,14 @@ struct ContentView: View {
         return 1 + Defaults[.hoverBloatAmount]
     }
 
-    /// Claude is working or waiting on the user, and its indicator is on.
+    /// Claude is working or waiting on the user and its indicator is on, or
+    /// a session just finished and the checkmark is on.
     private var claudeActivityWanted: Bool {
-        claudeIntegration && claudeLiveActivity
+        guard claudeIntegration else { return false }
+        let busy = claudeLiveActivity
             && (claude.activeAgentCount > 0 || claude.sessionsNeedingInput > 0)
+        let finished = claudeFinishedCue && claude.sessionsJustFinished > 0
+        return busy || finished
     }
 
     /// The crab (or bell) beside the music bars, never over the album art.

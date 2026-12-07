@@ -13,6 +13,9 @@ struct ClaudeSettings: View {
     @Default(.showClaudeTab) var showClaudeTab
     @Default(.showClaudePanel) var showClaudePanel
     @Default(.claudeInputSound) var claudeInputSound
+    @Default(.claudeFinishedCue) var claudeFinishedCue
+    @Default(.claudeFinishedSound) var claudeFinishedSound
+    @Default(.claudeFinishedSoundMinSeconds) var claudeFinishedSoundMinSeconds
     @Default(.claudeLiveActivity) var claudeLiveActivity
     @Default(.claudeBesideMusic) var claudeBesideMusic
     @Default(.claudeSessionHistory) var claudeSessionHistory
@@ -68,6 +71,18 @@ struct ClaudeSettings: View {
                         Toggle("Show it beside the music bars while music plays", isOn: $claudeBesideMusic)
                     }
                     Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
+                    Toggle("Show a checkmark in the notch when Claude finishes", isOn: $claudeFinishedCue)
+                        .onChange(of: claudeFinishedCue) { _, on in
+                            if !on { ClaudeCodeManager.shared.clearFinished() }
+                        }
+                    Toggle("Play a sound when Claude finishes", isOn: $claudeFinishedSound)
+                    if claudeFinishedSound {
+                        Picker("Only after working for at least", selection: $claudeFinishedSoundMinSeconds) {
+                            ForEach(Self.finishedSoundMinimums, id: \.self) { seconds in
+                                Text(Self.minimumLabel(seconds)).tag(seconds)
+                            }
+                        }
+                    }
                     Toggle("Session history: click a session to see the agents since its last prompt", isOn: $claudeSessionHistory)
                         .onChange(of: claudeSessionHistory) { _, on in
                             if !on { ClaudeCodeManager.shared.clearHistory() }
@@ -88,6 +103,18 @@ struct ClaudeSettings: View {
         .onChange(of: showClaudeTab) { _, _ in leaveHiddenClaudeTab() }
         .formStyle(.grouped)
         .navigationTitle("Claude")
+    }
+
+    /// Choices for the finish sound's minimum turn length, in seconds.
+    static let finishedSoundMinimums = [0, 10, 30, 60, 120, 300, 600]
+
+    private static func minimumLabel(_ seconds: Int) -> String {
+        switch seconds {
+        case 0: return "Always"
+        case ..<60: return "\(seconds) seconds"
+        case 60: return "1 minute"
+        default: return "\(seconds / 60) minutes"
+        }
     }
 
     private func copySetup() {

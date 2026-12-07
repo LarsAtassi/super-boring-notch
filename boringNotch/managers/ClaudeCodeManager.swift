@@ -21,6 +21,13 @@ extension Defaults.Keys {
     static let showClaudePanel = Key<Bool>("showClaudePanel", default: false)
     /// Ring a bell when a session starts waiting for the user.
     static let claudeInputSound = Key<Bool>("claudeInputSound", default: true)
+    /// Play a sound when Claude finishes a turn.
+    static let claudeFinishedSound = Key<Bool>("claudeFinishedSound", default: true)
+    /// Only play the finish sound for turns that ran at least this long, in
+    /// seconds. 0 plays it after every turn.
+    static let claudeFinishedSoundMinSeconds = Key<Int>("claudeFinishedSoundMinSeconds", default: 0)
+    /// Show a checkmark in the closed notch when Claude finishes a turn.
+    static let claudeFinishedCue = Key<Bool>("claudeFinishedCue", default: true)
     /// Show the dancing crab in the closed notch while Claude works.
     static let claudeLiveActivity = Key<Bool>("claudeLiveActivity", default: true)
     /// Keep a per-session history of the agents since the last prompt, and
@@ -56,6 +63,14 @@ final class ClaudeCodeManager: ObservableObject {
     var sessionsNeedingInput: Int {
         sessions.values.filter { $0.status == .waitingForInput && !$0.inputAcknowledged }.count
     }
+
+    /// Sessions that finished a turn recently and haven't been looked at yet.
+    var sessionsJustFinished: Int {
+        sessions.values.filter { $0.status == .idle && $0.finishedAt != nil }.count
+    }
+
+    /// How long the "done" checkmark stays when nobody clicks it.
+    private static let finishedCueDuration: TimeInterval = 120
 
     /// Notification types that mean Claude is blocked on the user. A fallback:
     /// PermissionRequest and PreToolUse(AskUserQuestion) already ring
@@ -213,6 +228,7 @@ final class ClaudeCodeManager: ObservableObject {
                 session.status = .working
                 session.currentPrompt = event.prompt.map(Self.clipped)
                 session.currentPromptAt = Date()
+                session.finishedAt = nil
                 // A new prompt starts a new turn: the history begins again.
                 session.turnHistory = Self.historyEnabled ? [ClaudeAgentRecord(
                     id: "main",
@@ -228,10 +244,22 @@ final class ClaudeCodeManager: ObservableObject {
         case "Stop":
             // The main agent finished its turn. Subagents are left alone:
             // background ones can outlive the turn and report their own stop.
+            // Only a turn that was actually running counts as finished: a
+            // session first seen through this Stop, or a repeat, stays quiet.
+            let wasBusy = sessions[event.sessionId].map { $0.status != .idle } ?? false
+            // A session first seen mid-turn has no prompt time; when the app
+            // first saw it is the best lower bound.
+            let turnStart = sessions[event.sessionId].map { $0.currentPromptAt ?? $0.startedAt }
+            let finishedAt = Date()
             update(event) { session in
                 session.status = .idle
                 session.pendingSpawns.removeAll() // calls that never started
                 Self.finishRecord("main", in: &session)
+                if wasBusy && Defaults[.claudeFinishedCue] { session.finishedAt = finishedAt }
+            }
+            if wasBusy {
+                playFinishedSound(turnStart: turnStart, finishedAt: finishedAt)
+                scheduleFinishedClear(event.sessionId, finishedAt: finishedAt)
             }
 
         case "SubagentStart":
@@ -406,6 +434,7 @@ final class ClaudeCodeManager: ObservableObject {
         let wasWaiting = sessions[event.sessionId]?.status == .waitingForInput
         update(event) { session in
             session.status = .waitingForInput
+            session.finishedAt = nil
             // A new wait rings again; a reminder for one you dismissed doesn't.
             if !wasWaiting { session.inputAcknowledged = false }
         }
@@ -416,6 +445,46 @@ final class ClaudeCodeManager: ObservableObject {
     private func ringBell() {
         guard Defaults[.claudeInputSound] else { return }
         NSSound(named: "Glass")?.play()
+    }
+
+    /// A different sound from the bell, so you can tell "done" from "needs you".
+    /// Skipped for turns shorter than the set minimum: a quick answer you
+    /// were watching anyway needs no sound.
+    private func playFinishedSound(turnStart: Date?, finishedAt: Date) {
+        guard Defaults[.claudeFinishedSound] else { return }
+        let minimum = TimeInterval(Defaults[.claudeFinishedSoundMinSeconds])
+        if minimum > 0 {
+            guard let turnStart, finishedAt.timeIntervalSince(turnStart) >= minimum else { return }
+        }
+        NSSound(named: "Pop")?.play()
+    }
+
+    /// Takes the checkmark down after a while, unless a newer finish replaced it.
+    private func scheduleFinishedClear(_ sessionID: String, finishedAt: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.finishedCueDuration) { [weak self] in
+            guard let self, self.sessions[sessionID]?.finishedAt == finishedAt else { return }
+            self.sessions[sessionID]?.finishedAt = nil
+        }
+    }
+
+    /// Brings forward the terminal of the session that finished most recently,
+    /// and takes its checkmark down.
+    func focusFinishedSession() {
+        let finished = sessions.values
+            .filter { $0.status == .idle && $0.finishedAt != nil }
+            .sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
+        guard let session = finished.first(where: { $0.origin != nil }) ?? finished.first else { return }
+        sessions[session.id]?.finishedAt = nil
+        if let origin = session.origin {
+            ClaudeWindowFocus.focus(origin)
+        }
+    }
+
+    /// Called when the checkmark is switched off: none should linger.
+    func clearFinished() {
+        for id in sessions.keys where sessions[id]?.finishedAt != nil {
+            sessions[id]?.finishedAt = nil
+        }
     }
 
     // Usage

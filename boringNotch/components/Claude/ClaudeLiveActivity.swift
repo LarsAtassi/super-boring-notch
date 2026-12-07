@@ -3,10 +3,11 @@
 //  boringNotch
 //
 //  The closed-notch live activity while Claude Code works: a dancing pixel
-//  crab on the right, or a clickable ringing bell while a session waits for
-//  you. Beside the music bars when music plays, on its own otherwise.
+//  crab on the right, a clickable ringing bell while a session waits for
+//  you, or a checkmark when one has just finished. Beside the music bars when music plays, on its own otherwise.
 //
 
+import Defaults
 import SwiftUI
 
 struct ClaudeLiveActivity: View {
@@ -35,10 +36,11 @@ struct ClaudeLiveActivity: View {
 }
 
 /// What Claude shows on the right of the closed notch, on its own or beside
-/// the music bars: the dancing crab while agents work, or a bell you can
-/// click while a session waits for you.
+/// the music bars: the dancing crab while agents work, a bell you can click
+/// while a session waits for you, or a checkmark when one has just finished.
 struct ClaudeSideIndicator: View {
     @ObservedObject private var claude = ClaudeCodeManager.shared
+    @Default(.claudeFinishedCue) private var finishedCue
     let size: CGFloat
 
     var body: some View {
@@ -53,6 +55,16 @@ struct ClaudeSideIndicator: View {
                 }
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
+            } else if finishedCue && claude.sessionsJustFinished > 0 {
+                Button {
+                    claude.focusFinishedSession()
+                } label: {
+                    ClaudeFinishedCheck()
+                        .frame(width: size, height: size)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Claude finished: go to the session")
             } else {
                 ClaudeCrab(dancing: claude.activeAgentCount > 0)
             }
@@ -147,5 +159,26 @@ struct ClaudeRingingBell: View {
             .rotationEffect(.degrees(ringing ? 14 : -14), anchor: .top)
             .animation(.easeInOut(duration: 0.18).repeatForever(autoreverses: true), value: ringing)
             .onAppear { ringing = true }
+    }
+}
+
+/// A checkmark that pops in, then breathes softly: Claude finished a turn.
+struct ClaudeFinishedCheck: View {
+    @State private var shown = false
+    @State private var breathing = false
+
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(ClaudeColors.coral)
+            .scaleEffect(shown ? 1 : 0.3)
+            .opacity(breathing ? 0.65 : 1)
+            .animation(.spring(response: 0.35, dampingFraction: 0.5), value: shown)
+            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: breathing)
+            .onAppear {
+                shown = true
+                // Start breathing once the pop has settled.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { breathing = true }
+            }
     }
 }
