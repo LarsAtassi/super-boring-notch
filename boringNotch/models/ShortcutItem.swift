@@ -5,6 +5,7 @@
 //  User-configured Apple Shortcuts, surfaced as tiles in the opened notch.
 //
 
+import CoreServices
 import Defaults
 import OSLog
 import SwiftUI
@@ -87,6 +88,14 @@ struct ShortcutItem: Codable, Hashable, Identifiable, Defaults.Serializable {
     var colorHex: String? = nil
     var style: ShortcutTileStyle = .gradient
     var showsLabel: Bool = true
+    /// Show what the shortcut outputs on the tile, turning it into a small
+    /// status display ("Online", "47 °C") instead of only a launcher.
+    var showsResult: Bool = false
+    /// Run the shortcut on its own this often to keep the result current.
+    /// 0 means only when the tile is clicked.
+    var refreshMinutes: Int = 0
+
+    static let refreshChoices: [Int] = [0, 1, 5, 15, 30, 60]
 
     var displayLabel: String {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -115,6 +124,8 @@ struct ShortcutItem: Codable, Hashable, Identifiable, Defaults.Serializable {
         colorHex = (try? c.decodeIfPresent(String.self, forKey: .colorHex)) ?? nil
         style = (try? c.decodeIfPresent(ShortcutTileStyle.self, forKey: .style)) ?? .gradient
         showsLabel = (try? c.decodeIfPresent(Bool.self, forKey: .showsLabel)) ?? true
+        showsResult = (try? c.decodeIfPresent(Bool.self, forKey: .showsResult)) ?? false
+        refreshMinutes = max(0, (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? 0)
     }
 
     init(
@@ -125,7 +136,9 @@ struct ShortcutItem: Codable, Hashable, Identifiable, Defaults.Serializable {
         tint: ShortcutTint = .accent,
         colorHex: String? = nil,
         style: ShortcutTileStyle = .gradient,
-        showsLabel: Bool = true
+        showsLabel: Bool = true,
+        showsResult: Bool = false,
+        refreshMinutes: Int = 0
     ) {
         self.id = id
         self.name = name
@@ -135,6 +148,8 @@ struct ShortcutItem: Codable, Hashable, Identifiable, Defaults.Serializable {
         self.colorHex = colorHex
         self.style = style
         self.showsLabel = showsLabel
+        self.showsResult = showsResult
+        self.refreshMinutes = refreshMinutes
     }
 }
 
@@ -215,16 +230,37 @@ enum ShortcutsRunner {
     /// AppleScript error numbers that mean the shortcut never started. Only
     /// these are worth retrying through the URL scheme — re-running one that
     /// failed partway would repeat whatever it had already done.
+    ///
+    /// A timeout (-1712) is deliberately not here: it means the shortcut is
+    /// still running, and starting it a second time would be worse than
+    /// reporting nothing.
     private static let neverRanCodes: Set<Int> = [
         -600,   // helper not running and could not be launched
         -609,   // connection invalid
         -1708,  // event not handled
-        -1712,  // timed out before it was accepted
         -1728,  // no shortcut by that name
         -1743,  // the user declined the Automation prompt
         -10660, // launch services refused
         -10810
     ]
+
+    /// NSAppleScript must not be used from two threads at once, and with
+    /// tiles refreshing in the background two runs can now overlap. Everything
+    /// that talks to Shortcuts Events goes through this one queue.
+    private static let queue = DispatchQueue(label: "com.superboringnotch.shortcuts", qos: .userInitiated)
+
+    /// How long a clicked tile waits for its shortcut before letting the next
+    /// one through. The shortcut itself carries on regardless.
+    static let tapTimeout = 20
+    /// The same for a tile refreshing its result in the background.
+    static let refreshTimeout = 30
+
+    enum Outcome: Equatable {
+        /// Ran to the end. The text is what it output, if it output any.
+        case finished(output: String?)
+        /// The AppleScript error number.
+        case failed(code: Int)
+    }
 
     /// Runs a shortcut without bringing Shortcuts.app to the front.
     ///
@@ -240,10 +276,8 @@ enum ShortcutsRunner {
         let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
 
-        // `run shortcut` does not return until the shortcut finishes, which can
-        // be many seconds, so it must not happen on the main thread.
-        Task.detached(priority: .userInitiated) {
-            guard let code = runViaShortcutsEvents(name) else { return }
+        Task {
+            guard case .failed(let code) = await execute(name, timeout: tapTimeout) else { return }
             guard neverRanCodes.contains(code) else {
                 // The shortcut ran and failed on its own terms. Running it
                 // again through the URL scheme would just repeat the damage.
@@ -254,24 +288,62 @@ enum ShortcutsRunner {
             // URL scheme needs no permission and shows the user an error, so
             // fall back to the old behaviour rather than failing silently.
             log.notice("falling back to the URL scheme for \(name, privacy: .public) (\(code))")
-            await MainActor.run { openViaURLScheme(name) }
+            openViaURLScheme(name)
         }
     }
 
-    /// Returns `nil` on success, or the AppleScript error number on failure.
-    private nonisolated static func runViaShortcutsEvents(_ name: String) -> Int? {
+    /// Runs a shortcut in the background and reports what it output.
+    ///
+    /// `run shortcut` does not return until the shortcut finishes, which can
+    /// be many seconds, so this never blocks the caller's thread. `timeout`
+    /// bounds the wait, not the shortcut: one that takes longer keeps running
+    /// and its output is simply not collected.
+    nonisolated static func execute(_ name: String, timeout seconds: Int? = nil) async -> Outcome {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: executeOnQueue(name, timeout: seconds))
+            }
+        }
+    }
+
+    private nonisolated static func executeOnQueue(_ name: String, timeout seconds: Int?) -> Outcome {
         // The name is interpolated into an AppleScript string literal, so the
         // two characters that can break out of one have to be escaped.
         let escaped = name
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        let source = "tell application id \"\(eventsBundleID)\" to run shortcut \"\(escaped)\""
+        var source = "tell application id \"\(eventsBundleID)\" to run shortcut \"\(escaped)\""
+        if let seconds {
+            source = "with timeout of \(max(1, seconds)) seconds\n\(source)\nend timeout"
+        }
 
-        guard let script = NSAppleScript(source: source) else { return -1 }
+        guard let script = NSAppleScript(source: source) else { return .failed(code: -1) }
         var error: NSDictionary?
-        script.executeAndReturnError(&error)
-        guard let error else { return nil }
-        return (error[NSAppleScript.errorNumber] as? Int) ?? -1
+        let result = script.executeAndReturnError(&error)
+        if let error {
+            return .failed(code: (error[NSAppleScript.errorNumber] as? Int) ?? -1)
+        }
+        return .finished(output: text(from: result))
+    }
+
+    /// A shortcut can output text, a number, a list, or nothing at all.
+    private nonisolated static func text(from descriptor: NSAppleEventDescriptor) -> String? {
+        switch descriptor.descriptorType {
+        case typeNull, typeType:
+            // No output; `typeType` is AppleScript's "missing value".
+            return nil
+        case typeAEList:
+            guard descriptor.numberOfItems > 0 else { return nil }
+            let parts = (1...descriptor.numberOfItems).compactMap { index in
+                descriptor.atIndex(index).flatMap(text(from:))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        default:
+            let string = descriptor.stringValue
+                ?? descriptor.coerce(toDescriptorType: typeUnicodeText)?.stringValue
+            let trimmed = string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
     }
 
     /// The original route: works everywhere and needs no permission, but always
@@ -305,37 +377,47 @@ enum ShortcutsRunner {
         NSWorkspace.shared.open(url)
     }
 
-    /// Best-effort list of the user's shortcuts, for the settings picker.
+    /// The user's shortcuts by name, for the settings picker.
     ///
-    /// Returns an empty array under the sandbox, where the CLI cannot reach the
-    /// Shortcuts database — callers must keep manual name entry available.
-    static func installedShortcuts() -> [String] {
-        let executable = URL(fileURLWithPath: "/usr/bin/shortcuts")
-        guard FileManager.default.isExecutableFile(atPath: executable.path) else { return [] }
+    /// Asks Shortcuts Events, the same helper `run` uses. `/usr/bin/shortcuts
+    /// list` is not an option: a child process inherits this app's sandbox and
+    /// cannot reach the Shortcuts database, so it always came back empty.
+    ///
+    /// Returns an empty array when Automation access was declined — callers
+    /// must keep manual name entry available.
+    nonisolated static func installedShortcuts() async -> [String] {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: installedShortcutsOnQueue()) }
+        }
+    }
 
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["list"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
+    private nonisolated static func installedShortcutsOnQueue() -> [String] {
+        let source = "tell application id \"\(eventsBundleID)\" to get name of every shortcut"
+        guard let script = NSAppleScript(source: source) else { return [] }
 
-        do {
-            try process.run()
-        } catch {
+        var error: NSDictionary?
+        let result = script.executeAndReturnError(&error)
+        if let error {
+            let code = (error[NSAppleScript.errorNumber] as? Int) ?? -1
+            log.notice("could not list shortcuts (\(code))")
             return []
         }
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0, let output = String(data: data, encoding: .utf8) else {
-            return []
+        // AppleScript lists are 1-indexed. With no shortcuts at all the result
+        // is an empty list, and the loop below simply does not run.
+        var names: [String] = []
+        if result.numberOfItems > 0 {
+            for index in 1...result.numberOfItems {
+                guard let name = result.atIndex(index)?.stringValue?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                    !name.isEmpty else { continue }
+                names.append(name)
+            }
         }
 
-        return output
-            .split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        // Shortcuts allows two shortcuts with the same name; the picker keys
+        // its rows by name, so collapse them.
+        return Array(Set(names))
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 }

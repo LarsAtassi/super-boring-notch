@@ -6,6 +6,7 @@
 //
 
 import Defaults
+import os
 import SwiftUI
 
 /// A section of the opened notch's home view.
@@ -21,6 +22,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
     case shortcuts
     case mirror
     case claude
+    case timer
+    case clipboard
+    case stats
 
     var id: String { rawValue }
 
@@ -31,6 +35,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "Shortcuts"
         case .mirror: return "Mirror"
         case .claude: return "Claude"
+        case .timer: return "Timer"
+        case .clipboard: return "Clipboard"
+        case .stats: return "Stats"
         }
     }
 
@@ -41,6 +48,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "square.stack.3d.up.fill"
         case .mirror: return "web.camera"
         case .claude: return "terminal"
+        case .timer: return "timer"
+        case .clipboard: return "clipboard"
+        case .stats: return "cpu"
         }
     }
 
@@ -51,6 +61,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
         case .shortcuts: return "Buttons that run your Apple Shortcuts"
         case .mirror: return "Live camera preview"
         case .claude: return "Claude Code plan limits, current and weekly"
+        case .timer: return "A countdown that keeps running in the closed notch"
+        case .clipboard: return "The last few texts you copied; needs the history switched on"
+        case .stats: return "Processor, graphics, memory, network and disk at a glance"
         }
     }
 
@@ -62,6 +75,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .shortcuts: return Defaults[.showShortcutsPanel]
             case .mirror: return Defaults[.showMirror]
             case .claude: return Defaults[.showClaudePanel]
+            case .timer: return Defaults[.showTimerPanel]
+            case .clipboard: return Defaults[.showClipboardPanel]
+            case .stats: return Defaults[.showSystemStatsPanel]
             }
         }
         nonmutating set {
@@ -71,6 +87,9 @@ enum NotchPanel: String, Codable, CaseIterable, Identifiable, Defaults.Serializa
             case .shortcuts: Defaults[.showShortcutsPanel] = newValue
             case .mirror: Defaults[.showMirror] = newValue
             case .claude: Defaults[.showClaudePanel] = newValue
+            case .timer: Defaults[.showTimerPanel] = newValue
+            case .clipboard: Defaults[.showClipboardPanel] = newValue
+            case .stats: Defaults[.showSystemStatsPanel] = newValue
             }
         }
     }
@@ -80,7 +99,7 @@ extension Defaults.Keys {
     /// Order only — whether a panel is on lives in that panel's own key.
     static let notchPanelOrder = Key<[NotchPanel]>(
         "notchPanelOrder",
-        default: [.music, .calendar, .shortcuts, .mirror, .claude]
+        default: [.music, .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard, .stats]
     )
 
     /// Columns in the opened notch's grid.
@@ -100,7 +119,7 @@ extension NotchPanel {
     var defaultSpan: Int {
         switch self {
         case .music: return 2
-        case .calendar, .shortcuts, .mirror, .claude: return 1
+        case .calendar, .shortcuts, .mirror, .claude, .timer, .clipboard, .stats: return 1
         }
     }
 
@@ -125,7 +144,9 @@ extension NotchPanel {
 
 enum NotchGrid {
     static let columnRange: ClosedRange<Int> = 2...6
-    static let spanRange: ClosedRange<Int> = 1...4
+    /// Up to the widest grid, so a panel can be stored at any width the grid
+    /// can show. Rows clamp a span to their own column count when packing.
+    static let spanRange: ClosedRange<Int> = 1...columnRange.upperBound
 
     /// Packs spans into rows, keeping order and never splitting an item across
     /// rows. A span wider than the grid is clamped to full width rather than
@@ -221,6 +242,52 @@ enum NotchGrid {
         return result
     }
 
+    /// Spans for the same panels after the grid goes from `oldColumns` to
+    /// `newColumns`, keeping every row together where it can.
+    ///
+    /// Without this a width chosen in a wide grid is simply too wide for a
+    /// narrow one: a panel three columns wide fills a three-column grid on
+    /// its own and pushes its neighbour onto a second row. Each row keeps its
+    /// proportions instead. Pure and index-based, like the rest.
+    static func refit(spans: [Int], from oldColumns: Int, to newColumns: Int) -> [Int] {
+        var result = spans
+        for row in packRows(spans: spans, columns: oldColumns) {
+            let shown = expandSpans(row.map { spans[$0] }, columns: oldColumns)
+            let fitted = share(max(1, newColumns), inProportionTo: shown)
+            for (position, index) in row.enumerated() {
+                result[index] = fitted[position]
+            }
+        }
+        return result
+    }
+
+    /// Splits `columns` among items in proportion to `weights`, at least one
+    /// each. With more items than columns everything gets one and the row
+    /// wraps; nothing else can be done for it.
+    static func share(_ columns: Int, inProportionTo weights: [Int]) -> [Int] {
+        guard weights.count < columns else {
+            return Array(repeating: 1, count: weights.count)
+        }
+        let total = Double(max(1, weights.reduce(0, +)))
+        let exact = weights.map { Double(max(0, $0)) / total * Double(columns) }
+        var result = exact.map { max(1, Int($0.rounded(.down))) }
+
+        // The minimum of one can overshoot; take it back from the widest.
+        while result.reduce(0, +) > columns,
+              let widest = result.indices.max(by: { result[$0] < result[$1] }),
+              result[widest] > 1 {
+            result[widest] -= 1
+        }
+        // Rounding down leaves columns over; they go to whoever lost most.
+        while result.reduce(0, +) < columns,
+              let neediest = result.indices.max(by: {
+                  exact[$0] - Double(result[$0]) < exact[$1] - Double(result[$1])
+              }) {
+            result[neediest] += 1
+        }
+        return result
+    }
+
     @MainActor
     static func effectiveSpan(for panel: NotchPanel, in row: [NotchPanel], columns: Int) -> Int {
         let expanded = expandSpans(row.map(\.span), columns: columns)
@@ -237,11 +304,65 @@ enum NotchPanelLayout {
     /// this a panel added in a later version would silently never render.
     @MainActor
     static var orderedPanels: [NotchPanel] {
+        repairedOrder
+    }
+
+    /// `orderedPanels` without the main actor, for the notch's size, which is
+    /// read from places that are not on it.
+    private static var repairedOrder: [NotchPanel] {
         let stored = Defaults[.notchPanelOrder]
         let known = stored.filter { NotchPanel.allCases.contains($0) }
         let missing = NotchPanel.allCases.filter { !known.contains($0) }
         return known + missing
     }
+
+    /// The opened notches that are showing the mirror right now, by view
+    /// model. Kept here rather than asked of the view models because the
+    /// notch's size is worked out in places that have none to ask.
+    private static let openMirrors = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
+
+    static var mirrorIsOpen: Bool {
+        openMirrors.withLock { !$0.isEmpty }
+    }
+
+    static func setMirrorOpen(_ open: Bool, for owner: AnyObject) {
+        let id = ObjectIdentifier(owner)
+        openMirrors.withLock { mirrors in
+            if open { mirrors.insert(id) } else { mirrors.remove(id) }
+        }
+    }
+
+    /// How many rows of panels the opened notch has to make room for.
+    ///
+    /// Counted from the panels that are switched on, packed the way the notch
+    /// packs them, leaving out the rows that are not drawn: one that holds
+    /// nothing but a Claude panel waiting for the integration to be switched
+    /// on, or nothing but a mirror that is closed. A mirror on a row of its
+    /// own therefore makes the notch taller only while it is open. Counting
+    /// it always would leave a closed mirror's row as empty height.
+    static var rowCount: Int {
+        let placed = repairedOrder.filter(\.isEnabled)
+        let columns = Defaults[.notchGridColumns].clamped(to: NotchGrid.columnRange)
+        let mirrorOpen = mirrorIsOpen
+        let rows = NotchGrid.rows(for: placed, columns: columns).filter { row in
+            row.contains { panel in
+                switch panel {
+                case .claude: return Defaults[.claudeIntegration]
+                case .mirror: return mirrorOpen
+                default: return true
+                }
+            }
+        }
+        return max(1, rows.count)
+    }
+
+    /// Every setting that can change `rowCount`.
+    static let rowCountKeys: [Defaults._AnyKey] = [
+        .notchPanelOrder, .notchPanelSpans, .notchGridColumns,
+        .showMusicPanel, .showCalendar, .showShortcutsPanel, .showMirror,
+        .showClaudePanel, .showTimerPanel, .showClipboardPanel,
+        .showSystemStatsPanel, .claudeIntegration,
+    ]
 
     @MainActor
     static func setOrder(_ panels: [NotchPanel]) {

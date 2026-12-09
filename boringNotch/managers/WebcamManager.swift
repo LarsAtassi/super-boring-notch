@@ -64,6 +64,9 @@ class WebcamManager: NSObject, ObservableObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(deviceWasDisconnected), name: .AVCaptureDeviceWasDisconnected, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(deviceWasConnected), name: .AVCaptureDeviceWasConnected, object: nil)
+        // Reading the answer does not prompt; without it every launch starts
+        // out believing nobody has been asked yet.
+        authorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
         checkCameraAvailability()
     }
     

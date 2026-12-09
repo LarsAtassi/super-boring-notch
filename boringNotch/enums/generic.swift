@@ -28,6 +28,7 @@ public enum NotchViews {
     case home
     case shelf
     case claude
+    case clipboard
 }
 
 enum SettingsEnum {
@@ -36,7 +37,6 @@ enum SettingsEnum {
     case charge
     case download
     case mediaPlayback
-    case hud
     case shelf
     case extensions
 }

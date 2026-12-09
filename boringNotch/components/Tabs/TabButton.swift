@@ -24,7 +24,9 @@ struct TabButton: View {
                     Image(systemName: icon)
                 }
             }
-            .padding(.horizontal, 15)
+            // Fills the width its tab bar gives it, so the whole capsule is
+            // clickable and not only the glyph.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Capsule())
         }
         .buttonStyle(PlainButtonStyle())

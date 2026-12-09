@@ -88,7 +88,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         SystemAudioMonitor.shared.disable()
         cleanupDragDetectors()
         cleanupWindows()
-        XPCHelperClient.shared.stopMonitoringAccessibilityAuthorization()
     }
 
     @MainActor
@@ -359,6 +358,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Starts the listener if the setting is on, and follows it from here.
         ClaudeCodeManager.shared.activate()
+        ClipboardManager.shared.activate()
+        ShortcutResultStore.shared.activate()
+        SystemStatsManager.shared.activate()
+        OpenNotchSizeFollower.shared.activate()
 
 
         NotificationCenter.default.addObserver(

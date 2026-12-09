@@ -2,45 +2,144 @@
 //  ClaudeLiveActivity.swift
 //  boringNotch
 //
-//  The closed-notch live activity while Claude Code works: a dancing pixel
-//  crab on the right, a clickable ringing bell while a session waits for
-//  you, or a checkmark when one has just finished. Beside the music bars when music plays, on its own otherwise.
+//  The closed-notch live activity while Claude Code works: a usage ring on
+//  the left and, on the right, a dancing pixel crab, a clickable ringing bell
+//  while a session waits for you, or a check mark just after a turn finished.
+//  The right side sits beside the music bars when music plays.
 //
 
 import Defaults
 import SwiftUI
 
-struct ClaudeLiveActivity: View {
+/// The closed notch with something on either side of the camera housing and
+/// nothing over it. Used when no music activity is showing: Claude's ring and
+/// crab, the timer's ring and countdown, or one of each.
+///
+/// The two sides may differ in width. The caller shifts the whole notch by
+/// half the difference so the black middle stays over the real cut-out.
+struct ClosedSideActivity<Left: View, Right: View>: View {
     /// The closed notch's height, as the music activity uses it.
     let height: CGFloat
     /// Width of the black middle section, matching the real notch cut-out.
     let middleWidth: CGFloat
+    let leftWidth: CGFloat
+    let rightWidth: CGFloat
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
 
     private var side: CGFloat { max(0, height - 12) }
 
     var body: some View {
         HStack {
-            // Left stays empty: the notch grows evenly on both sides, so the
-            // black middle keeps lining up with the real cut-out.
-            Color.clear
-                .frame(width: side, height: side)
+            left
+                .frame(width: leftWidth, height: side)
 
             Rectangle()
                 .fill(.black)
                 .frame(width: middleWidth)
 
-            ClaudeSideIndicator(size: side)
+            right
+                .frame(width: rightWidth, height: side)
         }
         .frame(height: height, alignment: .center)
     }
 }
 
+/// What Claude shows on the left of the closed notch, opposite the crab: how
+/// much of the 5-hour plan limit is used, as a ring. Under API billing there
+/// is no limit to show, so it is the spend instead.
+struct ClaudeUsageIndicator: View {
+    @ObservedObject private var claude = ClaudeCodeManager.shared
+    @ObservedObject private var api = ClaudeAPIMode.shared
+    @Default(.claudeAPIMode) private var apiModeOn
+    @Default(.claudeUsageRing) private var enabled
+    let size: CGFloat
+
+    var body: some View {
+        // Re-evaluated every minute so a window whose reset time has passed
+        // empties without waiting for the next status line.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            Group {
+                if !enabled {
+                    Color.clear
+                } else if apiModeOn && api.isActive {
+                    Text(Self.compactCost(claude.totalSessionCost ?? 0))
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(ClaudeColors.coral)
+                        .help("Spend of the open sessions, estimated at API list prices")
+                } else if let usage = claude.usage, let shown = usage.compactWindow(at: context.date) {
+                    let percentage = shown.window.percentage(at: context.date)
+                    let hasFiveHour = usage.shownFiveHour(at: context.date) != nil
+                    ClaudeUsageRing(fraction: percentage / 100, marksWeekly: shown.isWeekly)
+                        .padding(3)
+                        .help(shown.isWeekly
+                            ? "Weekly limit: \(Int(percentage.rounded()))% used."
+                                + (hasFiveHour ? " No 5-hour window is running." : "")
+                            : "Current session: \(Int(percentage.rounded()))% of your 5-hour limit used")
+                } else {
+                    // No limits reported yet (they arrive with a terminal
+                    // session's status line). An empty ring would read as 0%.
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(ClaudeColors.coral.opacity(0.75))
+                }
+            }
+            .frame(width: size, height: size)
+        }
+    }
+
+    /// As short as a price gets while still saying something: "42¢", "$4.20"
+    /// would not fit beside the notch, so "$4.2", then "$12".
+    static func compactCost(_ cost: Double) -> String {
+        if cost < 0.995 { return "\(Int((cost * 100).rounded()))¢" }
+        if cost < 9.95 { return String(format: "$%.1f", cost) }
+        return "$\(Int(cost.rounded()))"
+    }
+}
+
+/// A thin progress ring in Claude's coral. Turns red for the last tenth, when
+/// the limit is close enough to change what you do next.
+struct ClaudeUsageRing: View {
+    /// 0...1
+    let fraction: Double
+    /// A dot in the middle says this is the weekly limit, not the 5-hour one
+    /// the ring normally shows.
+    var marksWeekly = false
+    var lineWidth: CGFloat = 2.4
+
+    private var clamped: Double { min(max(fraction, 0), 1) }
+    private var tint: Color {
+        clamped >= 0.9 ? Color(red: 0.94, green: 0.33, blue: 0.31) : ClaudeColors.coral
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(ClaudeColors.cream.opacity(0.18), lineWidth: lineWidth)
+            Circle()
+                // A sliver even at 1%: an empty ring looks like a broken one.
+                .trim(from: 0, to: clamped > 0 ? max(clamped, 0.03) : 0)
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if marksWeekly {
+                Circle()
+                    .fill(tint)
+                    .frame(width: lineWidth * 1.3, height: lineWidth * 1.3)
+            }
+        }
+        .padding(lineWidth / 2)
+        .animation(NotchMetrics.layoutAnimation, value: clamped)
+    }
+}
+
 /// What Claude shows on the right of the closed notch, on its own or beside
 /// the music bars: the dancing crab while agents work, a bell you can click
-/// while a session waits for you, or a checkmark when one has just finished.
+/// while a session waits for you, or a check mark just after a turn finished.
 struct ClaudeSideIndicator: View {
     @ObservedObject private var claude = ClaudeCodeManager.shared
-    @Default(.claudeFinishedCue) private var finishedCue
     let size: CGFloat
 
     var body: some View {
@@ -55,21 +154,53 @@ struct ClaudeSideIndicator: View {
                 }
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
-            } else if finishedCue && claude.sessionsJustFinished > 0 {
+            } else if claude.showsDoneCue && claude.activeAgentCount == 0 {
+                // Only while nothing is running: another session, or a
+                // background subagent of the same one, keeps the crab.
                 Button {
                     claude.focusFinishedSession()
                 } label: {
-                    ClaudeFinishedCheck()
+                    ClaudeDoneCheck()
                         .frame(width: size, height: size)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .transition(.opacity)
                 .help("Claude finished: go to the session")
             } else {
                 ClaudeCrab(dancing: claude.activeAgentCount > 0)
             }
         }
         .frame(width: size, height: size)
+        .animation(.easeOut(duration: 0.2), value: claude.showsDoneCue)
+    }
+}
+
+/// A check mark that draws itself in one stroke: the turn is done.
+struct ClaudeDoneCheck: View {
+    @State private var drawn = false
+
+    var body: some View {
+        ClaudeCheckShape()
+            .trim(from: 0, to: drawn ? 1 : 0)
+            .stroke(
+                ClaudeColors.coral,
+                style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+            )
+            .padding(4.5)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.4).delay(0.05)) { drawn = true }
+            }
+    }
+}
+
+private struct ClaudeCheckShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.08, y: rect.minY + rect.height * 0.55))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.minY + rect.height * 0.84))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.92, y: rect.minY + rect.height * 0.18))
+        return path
     }
 }
 
@@ -159,26 +290,5 @@ struct ClaudeRingingBell: View {
             .rotationEffect(.degrees(ringing ? 14 : -14), anchor: .top)
             .animation(.easeInOut(duration: 0.18).repeatForever(autoreverses: true), value: ringing)
             .onAppear { ringing = true }
-    }
-}
-
-/// A checkmark that pops in, then breathes softly: Claude finished a turn.
-struct ClaudeFinishedCheck: View {
-    @State private var shown = false
-    @State private var breathing = false
-
-    var body: some View {
-        Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(ClaudeColors.coral)
-            .scaleEffect(shown ? 1 : 0.3)
-            .opacity(breathing ? 0.65 : 1)
-            .animation(.spring(response: 0.35, dampingFraction: 0.5), value: shown)
-            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: breathing)
-            .onAppear {
-                shown = true
-                // Start breathing once the pop has settled.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { breathing = true }
-            }
     }
 }
