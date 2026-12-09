@@ -73,7 +73,11 @@ struct ClaudeUsageIndicator: View {
                 } else if let usage = claude.usage, let shown = usage.compactWindow(at: context.date) {
                     let percentage = shown.window.percentage(at: context.date)
                     let hasFiveHour = usage.shownFiveHour(at: context.date) != nil
-                    ClaudeUsageRing(fraction: percentage / 100, marksWeekly: shown.isWeekly)
+                    // The dot tells the weekly ring apart from the 5-hour one
+                    // it stands in for. An account that has no 5-hour limit
+                    // only ever shows the weekly ring, so there is nothing to
+                    // tell apart and the dot would be there for good.
+                    ClaudeUsageRing(fraction: percentage / 100, marksWeekly: shown.isWeekly && hasFiveHour)
                         .padding(3)
                         .help(shown.isWeekly
                             ? "Weekly limit: \(Int(percentage.rounded()))% used."
@@ -105,8 +109,8 @@ struct ClaudeUsageIndicator: View {
 struct ClaudeUsageRing: View {
     /// 0...1
     let fraction: Double
-    /// A dot in the middle says this is the weekly limit, not the 5-hour one
-    /// the ring normally shows.
+    /// A dot in the middle says this is the weekly limit, shown while no
+    /// 5-hour window is running, not the 5-hour one the ring normally shows.
     var marksWeekly = false
     var lineWidth: CGFloat = 2.4
 
