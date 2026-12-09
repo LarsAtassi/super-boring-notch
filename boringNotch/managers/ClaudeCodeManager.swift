@@ -31,10 +31,13 @@ extension Defaults.Keys {
     /// Fill the closed notch's left side, opposite the crab, with a ring of
     /// the 5-hour plan limit (or the spend, under API billing).
     static let claudeUsageRing = Key<Bool>("claudeUsageRing", default: true)
-    /// Draw a check mark in the closed notch when a longer turn finishes.
+    /// Draw a check mark in the closed notch when a turn finishes.
     static let claudeDoneCue = Key<Bool>("claudeDoneCue", default: true)
-    /// Play a short sound when a longer turn finishes.
+    /// Play a short sound when a turn finishes.
     static let claudeDoneSound = Key<Bool>("claudeDoneSound", default: true)
+    /// Turns shorter than this many seconds finish without check mark or
+    /// sound. 0 announces every turn.
+    static let claudeDoneMinimumSeconds = Key<Int>("claudeDoneMinimumSeconds", default: 15)
 }
 
 final class ClaudeCodeManager: ObservableObject {
@@ -47,16 +50,17 @@ final class ClaudeCodeManager: ObservableObject {
     /// When a status line last confirmed those limits. Nil when there are none.
     @Published private(set) var usageUpdatedAt: Date?
 
-    /// True for a few seconds after a longer turn finished: the closed notch
-    /// shows a check mark where the crab was.
-    @Published private(set) var showsDoneCue = false
-    private var doneCueTask: Task<Void, Never>?
+    /// Sessions that finished a turn recently and haven't been looked at yet.
+    var sessionsJustFinished: Int {
+        sessions.values.filter { $0.status == .idle && $0.finishedAt != nil }.count
+    }
 
-    /// Turns shorter than this end without a cue. A quick answer you are
-    /// still looking at needs no announcement; the cue is for work you
-    /// walked away from.
-    private static let doneCueMinimumTurn: TimeInterval = 15
-    private static let doneCueDuration: Duration = .seconds(5)
+    /// True while a finished turn is still news: the closed notch shows a
+    /// check mark where the crab was.
+    var showsDoneCue: Bool { sessionsJustFinished > 0 }
+
+    /// How long the check mark stays when nobody clicks it.
+    private static let doneCueDuration: TimeInterval = 120
 
     private var settingObserver: AnyCancellable?
 
@@ -144,8 +148,6 @@ final class ClaudeCodeManager: ObservableObject {
         isListening = false
         // No more events will arrive, so anything still listed would be stale.
         sessions.removeAll()
-        doneCueTask?.cancel()
-        showsDoneCue = false
     }
 
     /// Starts or stops the listener to match the setting.
@@ -247,6 +249,7 @@ final class ClaudeCodeManager: ObservableObject {
                 session.status = .working
                 session.currentPrompt = event.prompt.map(Self.clipped)
                 session.currentPromptAt = Date()
+                session.finishedAt = nil
                 // A new prompt starts a new turn: the history begins again.
                 session.turnHistory = Self.historyEnabled ? [ClaudeAgentRecord(
                     id: "main",
@@ -262,18 +265,30 @@ final class ClaudeCodeManager: ObservableObject {
         case "Stop":
             // The main agent finished its turn. Subagents are left alone:
             // background ones can outlive the turn and report their own stop.
+            // Only a turn that was actually running counts as finished: a
+            // session first seen through this Stop, or a repeat, stays quiet.
             let turnStartedAt: Date? = {
                 guard let session = sessions[event.sessionId], session.status != .idle else { return nil }
-                return session.currentPromptAt
+                // A session first seen mid-turn has no prompt time; when the
+                // app first saw it is the best lower bound.
+                return session.currentPromptAt ?? session.startedAt
             }()
-            if let turnStartedAt, Date().timeIntervalSince(turnStartedAt) >= Self.doneCueMinimumTurn {
-                signalDone()
-            }
+            let finishedAt = Date()
+            // Decided once, for the check mark and the sound alike. A quick
+            // answer you are still looking at needs no announcement; the cue
+            // is for work you walked away from.
+            let announce = turnStartedAt.map {
+                finishedAt.timeIntervalSince($0) >= TimeInterval(Defaults[.claudeDoneMinimumSeconds])
+            } ?? false
+            let marks = announce && Defaults[.claudeDoneCue]
             update(event) { session in
                 session.status = .idle
                 session.pendingSpawns.removeAll() // calls that never started
                 Self.finishRecord("main", in: &session)
+                if marks { session.finishedAt = finishedAt }
             }
+            if announce { signalDone() }
+            if marks { scheduleDoneClear(event.sessionId, finishedAt: finishedAt) }
 
         case "SubagentStart":
             guard let agentId = event.agentId else { return update(event) { _ in } }
@@ -447,6 +462,7 @@ final class ClaudeCodeManager: ObservableObject {
         let wasWaiting = sessions[event.sessionId]?.status == .waitingForInput
         update(event) { session in
             session.status = .waitingForInput
+            session.finishedAt = nil
             // A new wait rings again; a reminder for one you dismissed doesn't.
             if !wasWaiting { session.inputAcknowledged = false }
         }
@@ -459,19 +475,39 @@ final class ClaudeCodeManager: ObservableObject {
         NSSound(named: "Glass")?.play()
     }
 
-    /// A longer turn just ended: a quiet sound, and a check mark for a moment.
+    /// A turn worth announcing just ended: a quiet sound. The check mark is
+    /// the session's `finishedAt`.
     private func signalDone() {
         // Quieter and shorter than the bell on purpose: the bell asks for
         // something, this only reports.
         if Defaults[.claudeDoneSound] { NSSound(named: "Tink")?.play() }
-        guard Defaults[.claudeDoneCue] else { return }
+    }
 
-        showsDoneCue = true
-        doneCueTask?.cancel()
-        doneCueTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.doneCueDuration)
-            guard !Task.isCancelled else { return }
-            self?.showsDoneCue = false
+    /// Takes the check mark down after a while, unless a newer finish replaced it.
+    private func scheduleDoneClear(_ sessionID: String, finishedAt: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.doneCueDuration) { [weak self] in
+            guard let self, self.sessions[sessionID]?.finishedAt == finishedAt else { return }
+            self.sessions[sessionID]?.finishedAt = nil
+        }
+    }
+
+    /// Brings forward the terminal of the session that finished most recently,
+    /// and takes its check mark down.
+    func focusFinishedSession() {
+        let finished = sessions.values
+            .filter { $0.status == .idle && $0.finishedAt != nil }
+            .sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
+        guard let session = finished.first(where: { $0.origin != nil }) ?? finished.first else { return }
+        sessions[session.id]?.finishedAt = nil
+        if let origin = session.origin {
+            ClaudeWindowFocus.focus(origin)
+        }
+    }
+
+    /// Called when the check mark is switched off: none should linger.
+    func clearFinished() {
+        for id in sessions.keys where sessions[id]?.finishedAt != nil {
+            sessions[id]?.finishedAt = nil
         }
     }
 

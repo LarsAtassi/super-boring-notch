@@ -155,9 +155,18 @@ struct ClaudeSideIndicator: View {
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
             } else if claude.showsDoneCue && claude.activeAgentCount == 0 {
-                ClaudeDoneCheck()
-                    .transition(.opacity)
-                    .help("Claude finished")
+                // Only while nothing is running: another session, or a
+                // background subagent of the same one, keeps the crab.
+                Button {
+                    claude.focusFinishedSession()
+                } label: {
+                    ClaudeDoneCheck()
+                        .frame(width: size, height: size)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+                .help("Claude finished: go to the session")
             } else {
                 ClaudeCrab(dancing: claude.activeAgentCount > 0)
             }

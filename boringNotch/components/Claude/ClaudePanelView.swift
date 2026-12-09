@@ -178,6 +178,24 @@ struct ClaudePanelView: View {
                 .buttonStyle(.plain)
                 .help("Go to the Claude Code session that needs input")
             }
+            if claude.sessionsJustFinished > 0 {
+                Button {
+                    claude.focusFinishedSession()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .bold))
+                        if !compact {
+                            Text("Done")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(ClaudeColors.coral)
+                    .modifier(ClaudePill(tint: ClaudeColors.coral))
+                }
+                .buttonStyle(.plain)
+                .help("Claude finished: go to the session")
+            }
             if claude.activeAgentCount > 0 {
                 Button {
                     go(to: page == .agents ? .usage : .agents)

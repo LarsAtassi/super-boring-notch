@@ -251,6 +251,9 @@ struct ClaudeSession: Identifiable, Equatable {
     /// The user clicked the bell for this wait: stop ringing, even though
     /// Claude only learns the answer once they reply in the terminal.
     var inputAcknowledged = false
+    /// When Claude last finished a turn here, while that is still news: set on
+    /// Stop, cleared by a click, the next prompt, or after a short while.
+    var finishedAt: Date?
     /// The terminal window to bring forward when this session needs you.
     var origin: ClaudeTerminalOrigin?
     /// This session's cost estimate from the status line, in USD.
@@ -271,7 +274,7 @@ struct ClaudeSession: Identifiable, Equatable {
         switch status {
         case .working: return "Working"
         case .waitingForInput: return "Needs input"
-        case .idle: return "Idle"
+        case .idle: return finishedAt != nil ? "Done" : "Idle"
         case .error: return "Error"
         }
     }

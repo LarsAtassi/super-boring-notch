@@ -18,6 +18,7 @@ struct ClaudeSettings: View {
     @Default(.claudeUsageRing) var claudeUsageRing
     @Default(.claudeDoneCue) var claudeDoneCue
     @Default(.claudeDoneSound) var claudeDoneSound
+    @Default(.claudeDoneMinimumSeconds) var claudeDoneMinimumSeconds
     @Default(.claudeSessionHistory) var claudeSessionHistory
     @Default(.claudeAPIMode) var claudeAPIMode
     @Default(.claudeAPIBaseURL) var claudeAPIBaseURL
@@ -70,10 +71,20 @@ struct ClaudeSettings: View {
                     if claudeLiveActivity {
                         Toggle("Show it beside the music bars while music plays", isOn: $claudeBesideMusic)
                         Toggle("Usage ring on the left: the 5-hour limit, or the weekly one when no 5-hour window is running", isOn: $claudeUsageRing)
-                        Toggle("Check mark when Claude finishes a longer turn", isOn: $claudeDoneCue)
+                        Toggle("Check mark when Claude finishes a turn; click it to go to the session", isOn: $claudeDoneCue)
+                            .onChange(of: claudeDoneCue) { _, on in
+                                if !on { ClaudeCodeManager.shared.clearFinished() }
+                            }
                     }
                     Toggle("Ring a bell when a session needs input", isOn: $claudeInputSound)
-                    Toggle("Play a soft sound when Claude finishes a longer turn", isOn: $claudeDoneSound)
+                    Toggle("Play a soft sound when Claude finishes a turn", isOn: $claudeDoneSound)
+                    if (claudeLiveActivity && claudeDoneCue) || claudeDoneSound {
+                        Picker("Shortest turn to announce", selection: $claudeDoneMinimumSeconds) {
+                            ForEach(doneMinimumChoices, id: \.self) { seconds in
+                                Text(Self.minimumLabel(seconds)).tag(seconds)
+                            }
+                        }
+                    }
                     Toggle("Session history: click a session to see the agents since its last prompt", isOn: $claudeSessionHistory)
                         .onChange(of: claudeSessionHistory) { _, on in
                             if !on { ClaudeCodeManager.shared.clearHistory() }
@@ -81,7 +92,7 @@ struct ClaudeSettings: View {
                 } header: {
                     Text("Interface")
                 } footer: {
-                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panel and can be arranged under Layout. A turn counts as longer from 15 seconds. Plan limits come from a Claude Code session in a terminal; the last ones reported are kept until a new session updates them. A dot inside the ring means it shows the weekly limit.")
+                    Text("The tab sits next to Home and Shelf in the opened notch. The Home panel shares the grid with your other panel and can be arranged under Layout. A turn shorter than the one chosen finishes without check mark or sound. The check mark stays for two minutes, or until you click it or send the next prompt. Plan limits come from a Claude Code session in a terminal; the last ones reported are kept until a new session updates them. A dot inside the ring means it shows the weekly limit.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -94,6 +105,23 @@ struct ClaudeSettings: View {
         .onChange(of: showClaudeTab) { _, _ in leaveHiddenClaudeTab() }
         .formStyle(.grouped)
         .navigationTitle("Claude")
+    }
+
+    /// Choices for the shortest turn that gets a check mark and a sound, in
+    /// seconds, and always the stored one so the picker never shows a blank.
+    private var doneMinimumChoices: [Int] {
+        var choices = [0, 15, 30, 60, 120, 300, 600]
+        if !choices.contains(claudeDoneMinimumSeconds) { choices.append(claudeDoneMinimumSeconds) }
+        return choices.sorted()
+    }
+
+    private static func minimumLabel(_ seconds: Int) -> String {
+        switch seconds {
+        case ...0: return "Always"
+        case ..<60: return "\(seconds) seconds"
+        case 60: return "1 minute"
+        default: return seconds % 60 == 0 ? "\(seconds / 60) minutes" : "\(seconds) seconds"
+        }
     }
 
     private func copySetup() {
