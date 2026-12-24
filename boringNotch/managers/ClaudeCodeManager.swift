@@ -605,7 +605,15 @@ final class ClaudeCodeManager: ObservableObject {
             var buffer = buffer
             if let data { buffer.append(data) }
 
-            if let request = HTTPRequest(parsing: buffer) {
+            let request: HTTPRequest?
+            do {
+                request = try HTTPRequest(parsing: buffer)
+            } catch {
+                connection.cancel()   // never going to be a request
+                return
+            }
+
+            if let request {
                 let response = Self.httpResponse(body: self.handle(request))
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             } else if isComplete || error != nil || buffer.count > 1_000_000 {
@@ -633,14 +641,17 @@ extension ClaudeCodeManager {
 }
 
 /// Just enough HTTP/1.1 to read one POST from curl.
-/// Returns nil until headers and the full body have arrived.
+/// Returns nil until headers and the full body have arrived, and throws for
+/// bytes that more data cannot turn into a request.
 private struct HTTPRequest {
+    struct Malformed: Error {}
+
     let path: String
     /// Header names lowercased.
     let headers: [String: String]
     let body: Data
 
-    init?(parsing data: Data) {
+    init?(parsing data: Data) throws {
         guard let headerEnd = data.range(of: Data("\r\n\r\n".utf8)),
               let head = String(data: data[..<headerEnd.lowerBound], encoding: .utf8)
         else { return nil }
@@ -653,6 +664,10 @@ private struct HTTPRequest {
         let contentLength = lines
             .first { $0.lowercased().hasPrefix(prefix) }
             .flatMap { Int($0.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)) } ?? 0
+
+        // Any local process can connect. A negative length would pass the
+        // "has it all arrived" check below and then form an invalid range.
+        guard contentLength >= 0 else { throw Malformed() }
 
         let bodyStart = headerEnd.upperBound
         guard data.count - bodyStart >= contentLength else { return nil }
